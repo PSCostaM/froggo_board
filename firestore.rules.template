@@ -1,0 +1,208 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Single-Owner Personal PWA)
+// ===============================================================
+//
+// Collection: settings (Document ID: profile)
+//   - caloriesGoal, proteinGoalG, carbsGoalG, fatGoalG, waterGoalMl: number
+//   - defaultCurrency: 'PEN' | 'USD'
+//   - monthlyBudgetPen, monthlyBudgetUsd: number
+//   - updatedAt: string (ISO 8601)
+//
+// Collection: days (Document ID: YYYY-MM-DD)
+//   - date: string (matches document ID)
+//   - waterMl: number (0..15000)
+//   - coachNote, coachUpdatedAt, updatedAt: string (optional/metadata)
+//
+// Subcollection: days/{dateKey}/meals/{mealId}
+//   - name: string (required, 1..120 chars)
+//   - slot: 'breakfast' | 'lunch' | 'dinner' | 'snack' (required)
+//   - calories: number (required, 0..5000)
+//   - proteinG, carbsG, fatG: number (required, 0..500)
+//   - source: 'manual' | 'antigravity-chat' | 'automation' (required)
+//   - createdAt: string (required, immutable, 1..64 chars)
+//   - items: list (optional, 1..20 MealItem maps)
+//
+// Collection: favorites/{favoriteId}
+//   - name: string (required, 1..120 chars)
+//   - calories: number (required, 0..5000)
+//   - proteinG, carbsG, fatG: number (required, 0..500)
+//   - createdAt: string (required, immutable, 1..64 chars)
+//
+// Collection: expenses/{expenseId}
+//   - monthKey: string (YYYY-MM), date: string (YYYY-MM-DD)
+//   - merchant: string (1..120 chars), category: enum, amount: number (0..1000000]
+//   - currency: 'PEN' | 'USD', source: 'manual' | 'gmail-auto'
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Generated from firestore.rules.template by `pnpm app:setup`.
+    // Single-owner access locked to the verified Google account.
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == '{{OWNER_EMAIL}}';
+    }
+
+    function isDateKey(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isMonthKey(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidCurrency(val) {
+      return val == 'PEN' || val == 'USD';
+    }
+
+    function isValidSlot(val) {
+      return val == 'breakfast' || val == 'lunch' || val == 'dinner' || val == 'snack';
+    }
+
+    function isValidCategory(val) {
+      return val in ['food', 'transport', 'groceries', 'bills', 'health', 'shopping', 'other'];
+    }
+
+    function isValidMeal(data) {
+      return data.keys().hasOnly([
+          'name', 'slot', 'calories', 'proteinG', 'carbsG', 'fatG', 'source', 'createdAt', 'items'
+        ])
+        && data.keys().hasAll([
+          'name', 'slot', 'calories', 'proteinG', 'carbsG', 'fatG', 'source', 'createdAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && isValidSlot(data.slot)
+        && data.calories is number
+        && data.calories >= 0
+        && data.calories <= 5000
+        && data.proteinG is number
+        && data.proteinG >= 0
+        && data.proteinG <= 500
+        && data.carbsG is number
+        && data.carbsG >= 0
+        && data.carbsG <= 500
+        && data.fatG is number
+        && data.fatG >= 0
+        && data.fatG <= 500
+        && data.source in ['manual', 'antigravity-chat', 'automation']
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 64
+        && (!('items' in data)
+          || (data.items is list
+            && data.items.size() >= 1
+            && data.items.size() <= 20));
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasOnly([
+          'name', 'calories', 'proteinG', 'carbsG', 'fatG', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'name', 'calories', 'proteinG', 'carbsG', 'fatG', 'createdAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.calories is number
+        && data.calories >= 0
+        && data.calories <= 5000
+        && data.proteinG is number
+        && data.proteinG >= 0
+        && data.proteinG <= 500
+        && data.carbsG is number
+        && data.carbsG >= 0
+        && data.carbsG <= 500
+        && data.fatG is number
+        && data.fatG >= 0
+        && data.fatG <= 500
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 64;
+    }
+
+    match /settings/profile {
+      allow read: if isOwner();
+      allow write: if isOwner()
+        && request.resource.data.caloriesGoal is number
+        && request.resource.data.caloriesGoal >= 500
+        && request.resource.data.caloriesGoal <= 10000
+        && request.resource.data.proteinGoalG is number
+        && request.resource.data.proteinGoalG >= 10
+        && request.resource.data.proteinGoalG <= 500
+        && request.resource.data.carbsGoalG is number
+        && request.resource.data.carbsGoalG >= 0
+        && request.resource.data.carbsGoalG <= 1000
+        && request.resource.data.fatGoalG is number
+        && request.resource.data.fatGoalG >= 0
+        && request.resource.data.fatGoalG <= 500
+        && request.resource.data.waterGoalMl is number
+        && request.resource.data.waterGoalMl >= 500
+        && request.resource.data.waterGoalMl <= 10000
+        && isValidCurrency(request.resource.data.defaultCurrency)
+        && request.resource.data.monthlyBudgetPen is number
+        && request.resource.data.monthlyBudgetPen >= 0
+        && request.resource.data.monthlyBudgetUsd is number
+        && request.resource.data.monthlyBudgetUsd >= 0;
+    }
+
+    match /days/{dateKey} {
+      allow read: if isOwner() && isDateKey(dateKey);
+      allow write: if isOwner()
+        && isDateKey(dateKey)
+        && request.resource.data.date == dateKey
+        && request.resource.data.waterMl is number
+        && request.resource.data.waterMl >= 0
+        && request.resource.data.waterMl <= 15000;
+
+      match /meals/{mealId} {
+        allow read: if isOwner() && isDateKey(dateKey);
+        allow create: if isOwner()
+          && isDateKey(dateKey)
+          && isValidMeal(request.resource.data);
+        allow update: if isOwner()
+          && isDateKey(dateKey)
+          && isValidMeal(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner() && isDateKey(dateKey);
+      }
+    }
+
+    match /favorites/{favoriteId} {
+      allow read, delete: if isOwner();
+      allow create: if isOwner()
+        && isValidFavorite(request.resource.data);
+      allow update: if isOwner()
+        && isValidFavorite(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && isMonthKey(request.resource.data.monthKey)
+        && isDateKey(request.resource.data.date)
+        && request.resource.data.merchant is string
+        && request.resource.data.merchant.size() >= 1
+        && request.resource.data.merchant.size() <= 120
+        && isValidCategory(request.resource.data.category)
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 1000000
+        && isValidCurrency(request.resource.data.currency)
+        && request.resource.data.source in ['manual', 'gmail-auto'];
+      allow delete: if isOwner();
+    }
+
+    // Deny all other documents by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

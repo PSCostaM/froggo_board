@@ -1,0 +1,43 @@
+{
+  "name": "froggo-board",
+  "description": "Personal daily calorie, macro, and multi-currency expense PWA on Firebase Spark",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "app:setup": "tsx scripts/setup.ts",
+    "app:doctor": "tsx scripts/doctor.ts",
+    "app:deploy": "tsx scripts/deploy.ts",
+    "emulators": "tsx scripts/setup.ts --ensure-local && firebase emulators:start --only auth,firestore --project demo-froggo-board",
+    "test:e2e": "playwright test",
+    "test:e2e:emulators": "tsx scripts/setup.ts --ensure-local && firebase emulators:exec --only auth,firestore --project demo-froggo-board \"pnpm test:e2e\"",
+    "test:e2e:report": "playwright show-report"
+  },
+  "dependencies": {
+    "firebase": "^11.6.0",
+    "heic2any": "^0.0.4",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "firebase-admin": "^13.2.0",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.3"
+  }
+}

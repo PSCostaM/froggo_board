@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <!-- Full-bleed dark obsidian-emerald iOS background -->
+    <radialGradient id="bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#0e3a2b" />
+      <stop offset="55%" stop-color="#071f17" />
+      <stop offset="100%" stop-color="#040d0a" />
+    </radialGradient>
+
+    <!-- Soft ambient glow behind frog -->
+    <radialGradient id="glow" cx="50%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Main frog head gradient -->
+    <linearGradient id="frogBody" x1="50%" y1="15%" x2="50%" y2="95%">
+      <stop offset="0%" stop-color="#4ade80" />
+      <stop offset="48%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+
+    <!-- Eye turret gradient -->
+    <linearGradient id="eyeTurret" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="55%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+
+    <!-- Subtle soft mint lower face / chin highlight -->
+    <linearGradient id="chinLight" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#d1fae5" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#6ee7b7" stop-opacity="0.12" />
+    </linearGradient>
+
+    <!-- Top gloss highlight -->
+    <linearGradient id="gloss" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Soft drop shadow under frog -->
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#020806" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <!-- Full-bleed square canvas (iOS applies squircle mask automatically) -->
+  <rect width="512" height="512" fill="url(#bg)" />
+  <circle cx="256" cy="272" r="215" fill="url(#glow)" />
+
+  <!-- Frog group with centered safe-zone padding -->
+  <g filter="url(#softShadow)">
+    <!-- Eye bumps / turrets -->
+    <circle cx="176" cy="186" r="64" fill="url(#eyeTurret)" />
+    <circle cx="336" cy="186" r="64" fill="url(#eyeTurret)" />
+
+    <!-- Main rounded chubby head -->
+    <ellipse cx="256" cy="290" rx="154" ry="112" fill="url(#frogBody)" />
+
+    <!-- Soft top rim highlight on forehead -->
+    <ellipse cx="256" cy="222" rx="92" ry="34" fill="url(#gloss)" />
+
+    <!-- Soft mint chin / lower mouth area -->
+    <ellipse cx="256" cy="342" rx="108" ry="48" fill="url(#chinLight)" />
+
+    <!-- Eye whites / soft mint inner rings -->
+    <circle cx="176" cy="186" r="46" fill="#ecfdf5" />
+    <circle cx="336" cy="186" r="46" fill="#ecfdf5" />
+
+    <!-- Expressive glossy pupils -->
+    <circle cx="179" cy="187" r="30" fill="#051c14" />
+    <circle cx="333" cy="187" r="30" fill="#051c14" />
+
+    <!-- Crisp eye catchlights -->
+    <circle cx="168" cy="175" r="10.5" fill="#ffffff" />
+    <circle cx="191" cy="197" r="4.5" fill="#a7f3d0" fill-opacity="0.85" />
+    <circle cx="322" cy="175" r="10.5" fill="#ffffff" />
+    <circle cx="345" cy="197" r="4.5" fill="#a7f3d0" fill-opacity="0.85" />
+
+    <!-- Cute rosy cheek blushes -->
+    <ellipse cx="148" cy="296" rx="24" ry="13" fill="#fb7185" fill-opacity="0.32" />
+    <ellipse cx="364" cy="296" rx="24" ry="13" fill="#fb7185" fill-opacity="0.32" />
+
+    <!-- Tiny subtle nostrils -->
+    <circle cx="242" cy="264" r="4.5" fill="#064e3b" fill-opacity="0.65" />
+    <circle cx="270" cy="264" r="4.5" fill="#064e3b" fill-opacity="0.65" />
+
+    <!-- Friendly minimalist smile -->
+    <path
+      d="M 196 302 C 218 336, 294 336, 316 302"
+      fill="none"
+      stroke="#052e16"
+      stroke-width="14"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

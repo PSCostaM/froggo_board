@@ -1,0 +1,304 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db } from './firebase';
+import {
+  DEFAULT_PROFILE,
+  type Currency,
+  type DaySummary,
+  type ExpenseCategory,
+  type ExpenseEntry,
+  type FavoriteFood,
+  type MealEntry,
+  type MealItem,
+  type MealSlot,
+  type MealSource,
+  type UserProfile,
+} from '../types/models';
+
+export function subscribeProfile(
+  onData: (profile: UserProfile) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const ref = doc(db, 'settings', 'profile');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        onData({ ...DEFAULT_PROFILE, ...(snap.data() as Partial<UserProfile>) });
+      } else {
+        onData(DEFAULT_PROFILE);
+      }
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function saveProfile(
+  profile: Omit<UserProfile, 'updatedAt'>
+): Promise<void> {
+  const ref = doc(db, 'settings', 'profile');
+  await setDoc(
+    ref,
+    {
+      ...profile,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+}
+
+export function subscribeDaySummary(
+  dateKey: string,
+  onData: (summary: DaySummary) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const ref = doc(db, 'days', dateKey);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() as Partial<DaySummary>;
+        onData({
+          date: dateKey,
+          waterMl: typeof data.waterMl === 'number' ? data.waterMl : 0,
+          coachNote: data.coachNote,
+          coachUpdatedAt: data.coachUpdatedAt,
+          updatedAt: data.updatedAt || new Date().toISOString(),
+        });
+      } else {
+        onData({
+          date: dateKey,
+          waterMl: 0,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function setDayWater(
+  dateKey: string,
+  waterMl: number
+): Promise<void> {
+  const clamped = Math.max(0, Math.min(15000, Math.round(waterMl)));
+  const ref = doc(db, 'days', dateKey);
+  await setDoc(
+    ref,
+    {
+      date: dateKey,
+      waterMl: clamped,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+}
+
+export function subscribeTodayMeals(
+  dateKey: string,
+  onData: (meals: MealEntry[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'days', dateKey, 'meals'),
+    orderBy('createdAt', 'desc')
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: MealEntry[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<MealEntry, 'id'>),
+      }));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
+}
+
+export interface AddMealInput {
+  name?: string;
+  slot: MealSlot;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  items?: MealItem[];
+  source?: MealSource;
+}
+
+function sanitizeMealItem(item: MealItem): MealItem {
+  const trimmed = item.name.trim();
+  if (!trimmed || trimmed.length > 120) {
+    throw new Error('Each plate name must be between 1 and 120 characters.');
+  }
+  return {
+    name: trimmed,
+    calories: Math.max(0, Math.min(5000, Math.round(item.calories))),
+    proteinG: Math.max(0, Math.min(500, Math.round(item.proteinG))),
+    carbsG: Math.max(0, Math.min(500, Math.round(item.carbsG))),
+    fatG: Math.max(0, Math.min(500, Math.round(item.fatG))),
+  };
+}
+
+export async function addMeal(
+  dateKey: string,
+  input: AddMealInput
+): Promise<void> {
+  const cleanItems =
+    input.items && input.items.length > 0
+      ? input.items.slice(0, 20).map(sanitizeMealItem)
+      : undefined;
+
+  const autoName = cleanItems
+    ? cleanItems
+        .map((i) => i.name)
+        .join(' + ')
+        .slice(0, 120)
+    : '';
+  const trimmedName = (input.name?.trim() || autoName).slice(0, 120);
+
+  if (!trimmedName) {
+    throw new Error('Meal name must be between 1 and 120 characters.');
+  }
+
+  const totals = cleanItems
+    ? cleanItems.reduce(
+        (acc, item) => ({
+          calories: acc.calories + item.calories,
+          proteinG: acc.proteinG + item.proteinG,
+          carbsG: acc.carbsG + item.carbsG,
+          fatG: acc.fatG + item.fatG,
+        }),
+        { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 }
+      )
+    : {
+        calories: input.calories,
+        proteinG: input.proteinG,
+        carbsG: input.carbsG,
+        fatG: input.fatG,
+      };
+
+  const payload: Record<string, unknown> = {
+    name: trimmedName,
+    slot: input.slot,
+    calories: Math.max(0, Math.min(5000, Math.round(totals.calories))),
+    proteinG: Math.max(0, Math.min(500, Math.round(totals.proteinG))),
+    carbsG: Math.max(0, Math.min(500, Math.round(totals.carbsG))),
+    fatG: Math.max(0, Math.min(500, Math.round(totals.fatG))),
+    source: input.source ?? 'manual',
+    createdAt: new Date().toISOString(),
+  };
+
+  if (cleanItems && cleanItems.length > 0) {
+    payload.items = cleanItems;
+  }
+
+  await addDoc(collection(db, 'days', dateKey, 'meals'), payload);
+}
+
+export async function deleteMeal(
+  dateKey: string,
+  mealId: string
+): Promise<void> {
+  await deleteDoc(doc(db, 'days', dateKey, 'meals', mealId));
+}
+
+export function subscribeFavorites(
+  onData: (favorites: FavoriteFood[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'favorites'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: FavoriteFood[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FavoriteFood, 'id'>),
+      }));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function addFavoriteFood(item: MealItem): Promise<void> {
+  const clean = sanitizeMealItem(item);
+  await addDoc(collection(db, 'favorites'), {
+    ...clean,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+export async function deleteFavoriteFood(favoriteId: string): Promise<void> {
+  await deleteDoc(doc(db, 'favorites', favoriteId));
+}
+
+export function subscribeMonthExpenses(
+  monthKey: string,
+  onData: (expenses: ExpenseEntry[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'expenses'),
+    where('monthKey', '==', monthKey)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: ExpenseEntry[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExpenseEntry, 'id'>),
+        }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
+}
+
+export interface AddExpenseInput {
+  merchant: string;
+  category: ExpenseCategory;
+  amount: number;
+  currency: Currency;
+  date: string;
+  notes?: string;
+}
+
+export async function addExpense(input: AddExpenseInput): Promise<void> {
+  const trimmedMerchant = input.merchant.trim();
+  if (!trimmedMerchant || trimmedMerchant.length > 120) {
+    throw new Error('Merchant must be between 1 and 120 characters.');
+  }
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error('Amount must be greater than zero.');
+  }
+  const monthKey = input.date.slice(0, 7);
+  await addDoc(collection(db, 'expenses'), {
+    monthKey,
+    date: input.date,
+    merchant: trimmedMerchant,
+    category: input.category,
+    amount: Math.round(input.amount * 100) / 100,
+    currency: input.currency,
+    ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 240) } : {}),
+    source: 'manual',
+    createdAt: new Date().toISOString(),
+  });
+}
+
+export async function deleteExpense(expenseId: string): Promise<void> {
+  await deleteDoc(doc(db, 'expenses', expenseId));
+}
