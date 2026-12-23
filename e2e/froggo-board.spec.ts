@@ -384,3 +384,211 @@ test('generates plates from typed meal text, scales portions (1x -> 2x), and sav
   await expect(page.getByTestId('calories-consumed')).toHaveText('525');
   await expect(page.getByTestId('meals-list')).toContainText('2 breads (2x)');
 });
+
+function formatLocalDateOffset(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+test('displays 7-day nutrition and spending trends with day inspection and monthly pace', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('0');
+
+  // Empty state on Trends tab
+  await page.getByTestId('tab-trends').click();
+  await expect(page.getByTestId('trends-avg-calories')).toHaveText('0 kcal');
+  await expect(page.getByTestId('trends-avg-protein')).toHaveText('0g');
+  await expect(page.getByTestId('trends-logged-days')).toContainText('0/7 days');
+  await expect(page.getByTestId('trends-spend-7d-pen')).toHaveText('S/0.00');
+  await expect(page.getByTestId('trends-spend-7d-usd')).toHaveText('$0.00');
+
+  const today = formatLocalDateOffset(0);
+  const oneDayAgo = formatLocalDateOffset(1);
+  const threeDaysAgo = formatLocalDateOffset(3);
+  const fiveDaysAgo = formatLocalDateOffset(5);
+  const tenDaysAgo = formatLocalDateOffset(10);
+
+  // Seed meals across 3 days within the 7-day window + 1 meal outside window (10 days ago)
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Today Lunch',
+    '--slot',
+    'lunch',
+    '--calories',
+    '1800',
+    '--protein',
+    '140',
+    '--carbs',
+    '170',
+    '--fat',
+    '60',
+    '--date',
+    today,
+  ]);
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Yesterday Bowl',
+    '--slot',
+    'dinner',
+    '--calories',
+    '2100',
+    '--protein',
+    '160',
+    '--carbs',
+    '200',
+    '--fat',
+    '65',
+    '--date',
+    oneDayAgo,
+  ]);
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Three Days Ago Plate',
+    '--slot',
+    'lunch',
+    '--calories',
+    '2400',
+    '--protein',
+    '180',
+    '--carbs',
+    '240',
+    '--fat',
+    '75',
+    '--date',
+    threeDaysAgo,
+  ]);
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Old Meal Outside Window',
+    '--slot',
+    'lunch',
+    '--calories',
+    '3000',
+    '--protein',
+    '200',
+    '--carbs',
+    '300',
+    '--fat',
+    '90',
+    '--date',
+    tenDaysAgo,
+  ]);
+
+  // Seed PEN and USD expenses inside 7-day window + 1 outside window (10 days ago)
+  runScript('scripts/log-expense.ts', [
+    '--merchant',
+    'Wong Groceries',
+    '--amount',
+    '120',
+    '--currency',
+    'PEN',
+    '--category',
+    'groceries',
+    '--date',
+    today,
+    '--source',
+    'manual',
+  ]);
+  runScript('scripts/log-expense.ts', [
+    '--merchant',
+    'Cafe Lima',
+    '--amount',
+    '45.50',
+    '--currency',
+    'PEN',
+    '--category',
+    'food',
+    '--date',
+    fiveDaysAgo,
+    '--source',
+    'manual',
+  ]);
+  runScript('scripts/log-expense.ts', [
+    '--merchant',
+    'Cloud Sub',
+    '--amount',
+    '25',
+    '--currency',
+    'USD',
+    '--category',
+    'bills',
+    '--date',
+    oneDayAgo,
+    '--source',
+    'manual',
+  ]);
+  runScript('scripts/log-expense.ts', [
+    '--merchant',
+    'Old Expense Outside 7d',
+    '--amount',
+    '500',
+    '--currency',
+    'PEN',
+    '--category',
+    'shopping',
+    '--date',
+    tenDaysAgo,
+    '--source',
+    'manual',
+  ]);
+
+  // Log water for today via Calories tab to confirm hydration trend updates live
+  await page.getByTestId('tab-calories').click();
+  await page.getByTestId('water-add-500').click();
+  await expect(page.getByTestId('water-total')).toHaveText('500 / 2500 ml');
+
+  // Switch back to Trends and verify live 7-day aggregations
+  await page.getByTestId('tab-trends').click();
+
+  // (1800 + 2100 + 2400) / 3 = 2100 kcal; (140 + 160 + 180) / 3 = 160g
+  await expect(page.getByTestId('trends-avg-calories')).toHaveText('2100 kcal');
+  await expect(page.getByTestId('trends-avg-protein')).toHaveText('160g');
+  await expect(page.getByTestId('trends-logged-days')).toContainText('3/7 days');
+
+  // Inspect a specific past day bar (3 days ago: 2400 kcal, 180g protein)
+  await page.getByTestId(`trends-nutrition-day-${threeDaysAgo}`).click();
+  await expect(page.getByTestId('trends-nutrition-selected')).toContainText(
+    '2400 kcal'
+  );
+  await expect(page.getByTestId('trends-nutrition-selected')).toContainText(
+    'P 180g'
+  );
+
+  // Switch nutrition chart metric to Water and inspect today (500 ml)
+  await page.getByTestId('trends-metric-water').click();
+  await page.getByTestId(`trends-nutrition-day-${today}`).click();
+  await expect(page.getByTestId('trends-nutrition-selected')).toContainText(
+    '500 ml'
+  );
+
+  // 7-day spending totals exclude the 10-days-ago expense
+  await expect(page.getByTestId('trends-spend-7d-pen')).toHaveText('S/165.50');
+  await expect(page.getByTestId('trends-spend-7d-usd')).toHaveText('$25.00');
+
+  // Top categories and currency toggle on 7-day spending chart
+  await expect(page.getByTestId('trends-top-categories')).toContainText(
+    'Groceries'
+  );
+  await expect(page.getByTestId('trends-top-categories')).toContainText(
+    'S/120.00'
+  );
+
+  await page.getByTestId('trends-spend-currency-usd').click();
+  await expect(page.getByTestId('trends-top-categories')).toContainText(
+    'Bills & Subscriptions'
+  );
+  await expect(page.getByTestId('trends-top-categories')).toContainText(
+    '$25.00'
+  );
+
+  // Monthly pace section renders projected spend
+  await expect(page.getByTestId('trends-pace-pen')).toBeVisible();
+  await expect(page.getByTestId('trends-pace-usd')).toBeVisible();
+});

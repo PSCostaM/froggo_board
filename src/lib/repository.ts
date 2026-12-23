@@ -24,6 +24,7 @@ import {
   type MealSource,
   type UserProfile,
 } from '../types/models';
+import type { DailyNutritionSnapshot } from './trends';
 
 export function subscribeProfile(
   onData: (profile: UserProfile) => void,
@@ -301,4 +302,89 @@ export async function addExpense(input: AddExpenseInput): Promise<void> {
 
 export async function deleteExpense(expenseId: string): Promise<void> {
   await deleteDoc(doc(db, 'expenses', expenseId));
+}
+
+export function subscribeRecentNutrition(
+  dateKeys: string[],
+  onData: (snapshotsByDate: Record<string, DailyNutritionSnapshot>) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const state: Record<string, DailyNutritionSnapshot> = {};
+  for (const dateKey of dateKeys) {
+    state[dateKey] = { dateKey, waterMl: 0, meals: [] };
+  }
+
+  const emit = () => {
+    onData({ ...state });
+  };
+
+  const unsubs: Unsubscribe[] = [];
+
+  for (const dateKey of dateKeys) {
+    const dayRef = doc(db, 'days', dateKey);
+    unsubs.push(
+      onSnapshot(
+        dayRef,
+        (snap) => {
+          const waterMl =
+            snap.exists() && typeof snap.data().waterMl === 'number'
+              ? snap.data().waterMl
+              : 0;
+          state[dateKey] = { ...state[dateKey], waterMl };
+          emit();
+        },
+        (err) => onError(err)
+      )
+    );
+
+    const mealsRef = collection(db, 'days', dateKey, 'meals');
+    unsubs.push(
+      onSnapshot(
+        mealsRef,
+        (snap) => {
+          const meals: MealEntry[] = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<MealEntry, 'id'>),
+          }));
+          state[dateKey] = { ...state[dateKey], meals };
+          emit();
+        },
+        (err) => onError(err)
+      )
+    );
+  }
+
+  emit();
+
+  return () => {
+    for (const unsub of unsubs) {
+      unsub();
+    }
+  };
+}
+
+export function subscribeDateRangeExpenses(
+  startDateKey: string,
+  endDateKey: string,
+  onData: (expenses: ExpenseEntry[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'expenses'),
+    where('date', '>=', startDateKey),
+    where('date', '<=', endDateKey)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: ExpenseEntry[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ExpenseEntry, 'id'>),
+        }))
+        .sort((a, b) => b.date.localeCompare(a.date));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
 }

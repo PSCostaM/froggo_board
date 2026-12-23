@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  BarChart3,
   Flame,
   LogOut,
   Settings,
@@ -19,7 +20,11 @@ import {
   signOutOwner,
   USE_EMULATORS,
 } from './lib/firebase';
-import { getCurrentMonthKey, getTodayDateKey } from './lib/date';
+import {
+  getCurrentMonthKey,
+  getRecentDateKeys,
+  getTodayDateKey,
+} from './lib/date';
 import {
   addExpense,
   addFavoriteFood,
@@ -29,12 +34,15 @@ import {
   deleteMeal,
   saveProfile,
   setDayWater,
+  subscribeDateRangeExpenses,
   subscribeDaySummary,
   subscribeFavorites,
   subscribeMonthExpenses,
   subscribeProfile,
+  subscribeRecentNutrition,
   subscribeTodayMeals,
 } from './lib/repository';
+import type { DailyNutritionSnapshot } from './lib/trends';
 import {
   DEFAULT_PROFILE,
   type DaySummary,
@@ -46,8 +54,9 @@ import {
 import { CaloriesView } from './components/CaloriesView';
 import { ExpensesView } from './components/ExpensesView';
 import { GoalsModal } from './components/GoalsModal';
+import { TrendsView } from './components/TrendsView';
 
-type Tab = 'calories' | 'expenses';
+type Tab = 'calories' | 'expenses' | 'trends';
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -61,6 +70,10 @@ export function App() {
 
   const todayKey = getTodayDateKey();
   const monthKey = getCurrentMonthKey();
+  const recentDateKeys = useMemo(
+    () => getRecentDateKeys(7, todayKey),
+    [todayKey]
+  );
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [summary, setSummary] = useState<DaySummary>({
@@ -71,6 +84,10 @@ export function App() {
   const [meals, setMeals] = useState<MealEntry[]>([]);
   const [favorites, setFavorites] = useState<FavoriteFood[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
+  const [recentNutrition, setRecentNutrition] = useState<
+    Record<string, DailyNutritionSnapshot>
+  >({});
+  const [recentExpenses, setRecentExpenses] = useState<ExpenseEntry[]>([]);
 
   useEffect(() => {
     consumeRedirectSignIn()
@@ -117,6 +134,32 @@ export function App() {
       unsubExpenses();
     };
   }, [isAuthorizedOwner, todayKey, monthKey]);
+
+  useEffect(() => {
+    if (!isAuthorizedOwner || activeTab !== 'trends') return;
+    if (recentDateKeys.length === 0) return;
+
+    const handleErr = (err: Error) => {
+      setSyncError(err.message);
+    };
+
+    const unsubNutrition = subscribeRecentNutrition(
+      recentDateKeys,
+      setRecentNutrition,
+      handleErr
+    );
+    const unsubRecentExpenses = subscribeDateRangeExpenses(
+      recentDateKeys[0],
+      recentDateKeys[recentDateKeys.length - 1],
+      setRecentExpenses,
+      handleErr
+    );
+
+    return () => {
+      unsubNutrition();
+      unsubRecentExpenses();
+    };
+  }, [isAuthorizedOwner, activeTab, recentDateKeys]);
 
   async function handleSignIn() {
     if (signingIn) return;
@@ -309,7 +352,7 @@ export function App() {
             onDeleteFavorite={(id) => deleteFavoriteFood(id)}
             onUpdateWater={(ml) => setDayWater(todayKey, ml)}
           />
-        ) : (
+        ) : activeTab === 'expenses' ? (
           <ExpensesView
             monthKey={monthKey}
             todayKey={todayKey}
@@ -317,6 +360,16 @@ export function App() {
             expenses={expenses}
             onAddExpense={(input) => addExpense(input)}
             onDeleteExpense={(id) => deleteExpense(id)}
+          />
+        ) : (
+          <TrendsView
+            todayKey={todayKey}
+            monthKey={monthKey}
+            dateKeys={recentDateKeys}
+            profile={profile}
+            nutritionSnapshots={recentNutrition}
+            recentExpenses={recentExpenses}
+            monthExpenses={expenses}
           />
         )}
       </main>
@@ -326,7 +379,7 @@ export function App() {
         aria-label="Primary navigation"
         className="fixed bottom-0 inset-x-0 z-30 border-t border-neutral-800/80 bg-neutral-950/95 backdrop-blur-md safe-bottom"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-2 px-4 pt-2">
+        <div className="mx-auto grid max-w-lg grid-cols-3 px-4 pt-2">
           <button
             type="button"
             onClick={() => setActiveTab('calories')}
@@ -352,6 +405,19 @@ export function App() {
           >
             <Wallet className="h-5 w-5" />
             Expenses
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('trends')}
+            data-testid="tab-trends"
+            className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-xs font-semibold transition ${
+              activeTab === 'trends'
+                ? 'text-emerald-400'
+                : 'text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <BarChart3 className="h-5 w-5" />
+            Trends
           </button>
         </div>
       </nav>
