@@ -12,8 +12,10 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
+  DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_PROFILE,
   type Currency,
+  type DailyHealthMetrics,
   type DaySummary,
   type ExpenseCategory,
   type ExpenseEntry,
@@ -22,6 +24,9 @@ import {
   type MealItem,
   type MealSlot,
   type MealSource,
+  type NotificationSettings,
+  type PushDevice,
+  type PushPlatform,
   type UserProfile,
 } from '../types/models';
 import type { DailyNutritionSnapshot } from './trends';
@@ -74,6 +79,7 @@ export function subscribeDaySummary(
           waterMl: typeof data.waterMl === 'number' ? data.waterMl : 0,
           coachNote: data.coachNote,
           coachUpdatedAt: data.coachUpdatedAt,
+          health: data.health,
           updatedAt: data.updatedAt || new Date().toISOString(),
         });
       } else {
@@ -326,11 +332,11 @@ export function subscribeRecentNutrition(
       onSnapshot(
         dayRef,
         (snap) => {
+          const data = snap.exists() ? snap.data() : undefined;
           const waterMl =
-            snap.exists() && typeof snap.data().waterMl === 'number'
-              ? snap.data().waterMl
-              : 0;
-          state[dateKey] = { ...state[dateKey], waterMl };
+            typeof data?.waterMl === 'number' ? data.waterMl : 0;
+          const health = data?.health as DailyHealthMetrics | undefined;
+          state[dateKey] = { ...state[dateKey], waterMl, health };
           emit();
         },
         (err) => onError(err)
@@ -387,4 +393,84 @@ export function subscribeDateRangeExpenses(
     },
     (err) => onError(err)
   );
+}
+
+export function subscribeNotificationSettings(
+  onData: (settings: NotificationSettings) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const ref = doc(db, 'settings', 'notifications');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        onData({
+          ...DEFAULT_NOTIFICATION_SETTINGS,
+          ...(snap.data() as Partial<NotificationSettings>),
+        });
+      } else {
+        onData(DEFAULT_NOTIFICATION_SETTINGS);
+      }
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function saveNotificationSettings(
+  settings: Omit<NotificationSettings, 'updatedAt'>
+): Promise<void> {
+  const ref = doc(db, 'settings', 'notifications');
+  const leadMinutes = Math.max(
+    5,
+    Math.min(120, Math.round(settings.leadMinutesBeforeCoach))
+  );
+  await setDoc(ref, {
+    enabled: Boolean(settings.enabled),
+    mealReminders: Boolean(settings.mealReminders),
+    waterReminders: Boolean(settings.waterReminders),
+    leadMinutesBeforeCoach: leadMinutes,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export function subscribePushDevices(
+  onData: (devices: PushDevice[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'pushDevices'), orderBy('updatedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: PushDevice[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<PushDevice, 'id'>),
+      }));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
+}
+
+export async function upsertPushDevice(
+  deviceId: string,
+  input: {
+    token: string;
+    label: string;
+    platform: PushPlatform;
+    existingCreatedAt?: string;
+  }
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const ref = doc(db, 'pushDevices', deviceId);
+  await setDoc(ref, {
+    token: input.token.trim().slice(0, 512),
+    label: input.label.trim().slice(0, 80) || 'Browser',
+    platform: input.platform,
+    createdAt: input.existingCreatedAt || nowIso,
+    updatedAt: nowIso,
+  });
+}
+
+export async function deletePushDevice(deviceId: string): Promise<void> {
+  await deleteDoc(doc(db, 'pushDevices', deviceId));
 }

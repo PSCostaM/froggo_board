@@ -1,20 +1,27 @@
 import { useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Camera,
   Droplets,
+  Dumbbell,
   Flame,
+  Footprints,
+  Heart,
   Image as ImageIcon,
   Loader2,
   Minus,
+  Moon,
   Plus,
   Sparkles,
   Star,
   Trash2,
   Utensils,
   X,
+  Zap,
 } from 'lucide-react';
 import { getMealSuggestions, inferCurrentSlot } from '../lib/coach';
 import { formatDisplayDate } from '../lib/date';
+import { formatSleepDuration } from '../lib/trends';
 import { analyzeMealPhoto, analyzeMealText } from '../lib/vision';
 import {
   MEAL_SLOTS,
@@ -632,6 +639,148 @@ export function CaloriesView({
           </button>
         </div>
       </section>
+
+      {/* Activity & Recovery (Fitbit Air / Google Health) */}
+      {summary.health && (
+        <section
+          data-testid="health-card"
+          className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-neutral-100">
+                Activity &amp; Recovery
+              </h3>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {typeof summary.health.caloriesBurned === 'number' &&
+                summary.health.caloriesBurned > 0 && (
+                  <span className="rounded-md bg-neutral-800 px-2 py-0.5 text-[10px] font-medium tabular-nums text-neutral-300">
+                    Net{' '}
+                    {totals.calories - summary.health.caloriesBurned > 0
+                      ? `+${totals.calories - summary.health.caloriesBurned}`
+                      : totals.calories - summary.health.caloriesBurned}{' '}
+                    kcal
+                  </span>
+                )}
+              <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                Fitbit Air
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Footprints className="h-3 w-3 text-emerald-400" />
+                Steps
+              </p>
+              <p
+                data-testid="health-steps"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.steps === 'number'
+                  ? summary.health.steps.toLocaleString('en-US')
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Flame className="h-3 w-3 text-amber-400" />
+                Burned
+              </p>
+              <p
+                data-testid="health-calories-burned"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.caloriesBurned === 'number'
+                  ? `${summary.health.caloriesBurned.toLocaleString('en-US')} kcal`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Zap className="h-3 w-3 text-yellow-400" />
+                Zone Min
+              </p>
+              <p
+                data-testid="health-active-minutes"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.activeZoneMinutes === 'number'
+                  ? `${summary.health.activeZoneMinutes} min`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Moon className="h-3 w-3 text-indigo-400" />
+                Sleep
+              </p>
+              <p
+                data-testid="health-sleep"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.sleepMinutes === 'number'
+                  ? formatSleepDuration(summary.health.sleepMinutes)
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Heart className="h-3 w-3 text-rose-400" />
+                Resting HR
+              </p>
+              <p
+                data-testid="health-rhr"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.restingHeartRateBpm === 'number'
+                  ? `${summary.health.restingHeartRateBpm} bpm`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-2.5 space-y-0.5">
+              <p className="flex items-center gap-1 text-[10px] text-neutral-400">
+                <Activity className="h-3 w-3 text-cyan-400" />
+                HRV
+              </p>
+              <p
+                data-testid="health-hrv"
+                className="text-sm font-bold tabular-nums text-neutral-100"
+              >
+                {typeof summary.health.hrvMs === 'number'
+                  ? `${summary.health.hrvMs} ms`
+                  : '—'}
+              </p>
+            </div>
+          </div>
+
+          {summary.health.workouts && summary.health.workouts.length > 0 && (
+            <div
+              data-testid="health-workouts"
+              className="flex flex-wrap items-center gap-1.5 pt-0.5"
+            >
+              {summary.health.workouts.map((w, idx) => (
+                <span
+                  key={`${w.name}-${idx}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-800 bg-neutral-950 px-2.5 py-1 text-[11px] text-neutral-200 tabular-nums"
+                >
+                  <Dumbbell className="h-3 w-3 text-emerald-400" />
+                  <span className="font-medium">{w.name}</span>
+                  <span className="text-neutral-400">· {w.durationMin}m</span>
+                  {typeof w.caloriesKcal === 'number' && w.caloriesKcal > 0 && (
+                    <span className="text-neutral-400">
+                      · {w.caloriesKcal} kcal
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Meal Coach */}
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3">

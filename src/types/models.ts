@@ -15,6 +15,25 @@ export type ExpenseCategory =
 
 export type ExpenseSource = 'manual' | 'gmail-auto';
 
+export type PushPlatform = 'ios-pwa' | 'desktop' | 'mobile-web';
+
+export interface NotificationSettings {
+  enabled: boolean;
+  mealReminders: boolean;
+  waterReminders: boolean;
+  leadMinutesBeforeCoach: number;
+  updatedAt: string;
+}
+
+export interface PushDevice {
+  id: string;
+  token: string;
+  label: string;
+  platform: PushPlatform;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface UserProfile {
   caloriesGoal: number;
   proteinGoalG: number;
@@ -27,11 +46,31 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export interface WorkoutSummary {
+  name: string;
+  durationMin: number;
+  caloriesKcal?: number;
+}
+
+export interface DailyHealthMetrics {
+  steps?: number;
+  caloriesBurned?: number;
+  activeCalories?: number;
+  activeZoneMinutes?: number;
+  sleepMinutes?: number;
+  restingHeartRateBpm?: number;
+  hrvMs?: number;
+  workouts?: WorkoutSummary[];
+  source?: 'google-health' | 'manual';
+  syncedAt: string;
+}
+
 export interface DaySummary {
   date: string;
   waterMl: number;
   coachNote?: string;
   coachUpdatedAt?: string;
+  health?: DailyHealthMetrics;
   updatedAt: string;
 }
 
@@ -89,6 +128,14 @@ export const DEFAULT_PROFILE: UserProfile = {
   defaultCurrency: 'PEN',
   monthlyBudgetPen: 2500,
   monthlyBudgetUsd: 500,
+  updatedAt: new Date(0).toISOString(),
+};
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: false,
+  mealReminders: true,
+  waterReminders: true,
+  leadMinutesBeforeCoach: 30,
   updatedAt: new Date(0).toISOString(),
 };
 

@@ -222,6 +222,14 @@ export function runDoctorChecks(options: {
           ? 'VITE_RECAPTCHA_SITE_KEY configured'
           : 'optional — set VITE_RECAPTCHA_SITE_KEY to enforce Firebase App Check',
       });
+
+      checks.push({
+        name: 'Web Push (FCM VAPID key)',
+        status: prodEnv.VITE_FIREBASE_VAPID_KEY ? 'PASS' : 'WARN',
+        detail: prodEnv.VITE_FIREBASE_VAPID_KEY
+          ? 'VITE_FIREBASE_VAPID_KEY configured'
+          : 'optional — pass --vapid-key to pnpm app:setup for PWA push reminders',
+      });
     }
   }
 

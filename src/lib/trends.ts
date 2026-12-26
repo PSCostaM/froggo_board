@@ -1,6 +1,7 @@
 import { getDayOfMonth, getDaysInMonth } from './date';
 import type {
   Currency,
+  DailyHealthMetrics,
   ExpenseCategory,
   ExpenseEntry,
   MealEntry,
@@ -11,6 +12,31 @@ export interface DailyNutritionSnapshot {
   dateKey: string;
   waterMl: number;
   meals: MealEntry[];
+  health?: DailyHealthMetrics;
+}
+
+export interface DailyHealthPoint {
+  dateKey: string;
+  steps: number;
+  caloriesBurned: number;
+  activeCalories: number;
+  activeZoneMinutes: number;
+  sleepMinutes: number;
+  restingHeartRateBpm: number;
+  hrvMs: number;
+  workoutCount: number;
+  hasData: boolean;
+}
+
+export interface HealthTrends {
+  days: DailyHealthPoint[];
+  syncedDays: number;
+  avgSteps: number;
+  avgBurned: number;
+  avgActiveZoneMinutes: number;
+  avgSleepMinutes: number;
+  avgRestingHr: number;
+  avgHrvMs: number;
 }
 
 export interface DailyNutritionPoint {
@@ -201,6 +227,71 @@ export function computeSpendingTrends(
     dailyAvgUsd: roundMoney(totalUsd / dayCount),
     categoriesPen: buildCategoryTotals(inWindow, 'PEN', totalPen),
     categoriesUsd: buildCategoryTotals(inWindow, 'USD', totalUsd),
+  };
+}
+
+export function formatSleepDuration(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '—';
+  const rounded = Math.round(minutes);
+  const h = Math.floor(rounded / 60);
+  const m = rounded % 60;
+  return `${h}h ${m}m`;
+}
+
+function averagePositive(values: number[]): number {
+  const valid = values.filter((v) => Number.isFinite(v) && v > 0);
+  if (valid.length === 0) return 0;
+  return Math.round(valid.reduce((sum, v) => sum + v, 0) / valid.length);
+}
+
+export function computeHealthTrends(
+  dateKeys: string[],
+  snapshotsByDate: Record<string, DailyNutritionSnapshot>
+): HealthTrends {
+  const days: DailyHealthPoint[] = dateKeys.map((dateKey) => {
+    const h = snapshotsByDate[dateKey]?.health;
+    const steps = h?.steps ?? 0;
+    const caloriesBurned = h?.caloriesBurned ?? 0;
+    const activeCalories = h?.activeCalories ?? 0;
+    const activeZoneMinutes = h?.activeZoneMinutes ?? 0;
+    const sleepMinutes = h?.sleepMinutes ?? 0;
+    const restingHeartRateBpm = h?.restingHeartRateBpm ?? 0;
+    const hrvMs = h?.hrvMs ?? 0;
+    const workoutCount = h?.workouts?.length ?? 0;
+    const hasData = Boolean(
+      h &&
+        (steps > 0 ||
+          caloriesBurned > 0 ||
+          activeZoneMinutes > 0 ||
+          sleepMinutes > 0 ||
+          restingHeartRateBpm > 0 ||
+          hrvMs > 0 ||
+          workoutCount > 0)
+    );
+
+    return {
+      dateKey,
+      steps,
+      caloriesBurned,
+      activeCalories,
+      activeZoneMinutes,
+      sleepMinutes,
+      restingHeartRateBpm,
+      hrvMs,
+      workoutCount,
+      hasData,
+    };
+  });
+
+  return {
+    days,
+    syncedDays: days.filter((d) => d.hasData).length,
+    avgSteps: averagePositive(days.map((d) => d.steps)),
+    avgBurned: averagePositive(days.map((d) => d.caloriesBurned)),
+    avgActiveZoneMinutes: averagePositive(days.map((d) => d.activeZoneMinutes)),
+    avgSleepMinutes: averagePositive(days.map((d) => d.sleepMinutes)),
+    avgRestingHr: averagePositive(days.map((d) => d.restingHeartRateBpm)),
+    avgHrvMs: averagePositive(days.map((d) => d.hrvMs)),
   };
 }
 

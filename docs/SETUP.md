@@ -135,7 +135,23 @@ The `scripts/` CLI tools use `firebase-admin` to log meals, coach notes, and exp
    pnpm exec tsx scripts/log-meal.ts --help
    pnpm exec tsx scripts/log-expense.ts --help
    pnpm exec tsx scripts/daily-summary.ts --help
+   pnpm exec tsx scripts/send-reminder.ts --help
+   pnpm exec tsx scripts/google-health-auth.ts --help
+   pnpm exec tsx scripts/sync-health.ts --help
    ```
-5. In Antigravity (or your preferred scheduler), configure recurring jobs:
+5. *(Optional)* Enable **Google Fitbit Air / Google Health API v4 Sync** ($0 on Spark):
+   - In Google Cloud Console, enable the **Google Health API**, configure the OAuth consent screen (**User type: External**, **Publishing status: Testing**), add your personal Google email under **Test users**, and add scopes `googlehealth.activity_and_fitness.readonly`, `googlehealth.sleep.readonly`, and `googlehealth.health_metrics_and_measurements.readonly`.
+   - Create a **Desktop app** OAuth 2.0 Client ID and save the downloaded JSON outside the repo at `~/.config/froggo-board/google-health-oauth.json` (`chmod 600`).
+   - Authorize once (and re-run weekly if using Testing mode):
+     ```bash
+     pnpm exec tsx scripts/google-health-auth.ts
+     pnpm exec tsx scripts/sync-health.ts --days 7
+     ```
+6. *(Optional)* Enable native iPhone/desktop **Web Push Reminders** ($0 on Spark):
+   - In Firebase Console, open **Project Settings → Cloud Messaging → Web Push certificates → Generate key pair** and copy the public key.
+   - Re-run setup with `--vapid-key <public-key>` and deploy (`pnpm app:deploy`).
+   - Open Froggo Board (from your iPhone Home Screen on iOS), tap the **Bell** icon in the top bar, and tap **Enable Push on This Device**.
+6. In Antigravity (or your preferred scheduler), configure recurring jobs:
    - **Daily 6:30 AM Gmail scan**: read bank/receipt emails and call `scripts/log-expense.ts --message-id <gmail-id> ...` (automatically deduplicates by message ID).
-   - **Every 3 hours meal coach**: read `scripts/daily-summary.ts` and save a short suggestion with `scripts/log-meal.ts --coach-note "..."`.
+   - **Meal Coach (9:30 AM, 2:00 PM, 9:00 PM)**: read `scripts/daily-summary.ts` and save a short suggestion with `scripts/log-meal.ts --coach-note "..."`.
+   - **Pre-Meal Coach & Hydration Reminders (9:00 AM, 11:30 AM, 1:30 PM, 5:00 PM, 8:30 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.

@@ -8,6 +8,7 @@ import {
   initializeApp,
 } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
 import {
   DEMO_PROJECT_ID,
   readFirebasercDefaultProject,
@@ -20,7 +21,7 @@ const DEFAULT_KEY_PATH = join(
   'service-account.json'
 );
 
-export function getAdminDb() {
+function ensureAdminApp() {
   const usingEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
   const projectId =
     process.env.FIREBASE_PROJECT_ID ||
@@ -54,8 +55,16 @@ export function getAdminDb() {
       );
     }
   }
+}
 
+export function getAdminDb() {
+  ensureAdminApp();
   return getFirestore();
+}
+
+export function getAdminMessaging() {
+  ensureAdminApp();
+  return getMessaging();
 }
 
 export function getLocalDateKey(now: Date = new Date()): string {

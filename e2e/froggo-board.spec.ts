@@ -17,7 +17,7 @@ async function clearFirestoreEmulator() {
 }
 
 function runScript(scriptPath: string, args: string[]): string {
-  return execFileSync('pnpm', ['exec', 'tsx', scriptPath, ...args], {
+  return execFileSync('./node_modules/.bin/tsx', [scriptPath, ...args], {
     env: {
       ...process.env,
       FIRESTORE_EMULATOR_HOST: FIRESTORE_EMULATOR,
@@ -591,4 +591,235 @@ test('displays 7-day nutrition and spending trends with day inspection and month
   // Monthly pace section renders projected spend
   await expect(page.getByTestId('trends-pace-pen')).toBeVisible();
   await expect(page.getByTestId('trends-pace-usd')).toBeVisible();
+});
+
+test('configures push reminders, registers device, and evaluates smart pre-coach CLI reminders', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('0');
+
+  // Open Reminders modal and confirm pre-Meal Coach schedule is visible
+  await page.getByTestId('open-reminders').click();
+  await expect(page.getByTestId('reminders-schedule')).toContainText('9:00 AM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('11:30 AM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('1:30 PM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('5:00 PM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('8:30 PM');
+
+  // Register this device for push notifications (emulator mode)
+  await page.getByTestId('enable-push-button').click();
+  await expect(page.getByTestId('push-status-badge')).toContainText('Subscribed');
+  await expect(page.getByTestId('registered-devices-list')).toContainText(
+    'This device'
+  );
+  await expect(page.getByTestId('toggle-reminders-enabled')).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+
+  // Verify persistence across reload
+  await page.reload();
+  await page.getByTestId('open-reminders').click();
+  await expect(page.getByTestId('push-status-badge')).toContainText('Subscribed');
+  await expect(page.getByTestId('toggle-reminders-enabled')).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+
+  // Morning check (9:00 AM, 30 min before 9:30 AM Meal Coach): neither breakfast nor water logged
+  const morningDue = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'morning', '--dry-run'])
+  );
+  expect(morningDue.status).toBe('dry_run');
+  expect(morningDue.reasons).toEqual(['meal', 'water']);
+  expect(morningDue.deviceCount).toBe(1);
+  expect(morningDue.notification.body).toContain('9:30 AM');
+
+  // Mid-morning extra water nudge (11:30 AM): water is 0 ml -> triggers water-only reminder
+  const midMorningDue = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'mid-morning', '--dry-run'])
+  );
+  expect(midMorningDue.status).toBe('dry_run');
+  expect(midMorningDue.reasons).toEqual(['water']);
+
+  // Log breakfast + 1000 ml water -> both morning and mid-morning should skip as on-track
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Oats & Eggs',
+    '--slot',
+    'breakfast',
+    '--calories',
+    '420',
+    '--protein',
+    '28',
+    '--carbs',
+    '46',
+    '--fat',
+    '12',
+  ]);
+  await page.getByTestId('close-reminders').click();
+  await page.getByTestId('water-add-500').click();
+  await page.getByTestId('water-add-500').click();
+  await expect(page.getByTestId('water-total')).toHaveText('1000 / 2500 ml');
+
+  const morningOnTrack = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'morning', '--dry-run'])
+  );
+  expect(morningOnTrack.status).toBe('skipped_on_track');
+
+  const midMorningOnTrack = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'mid-morning', '--dry-run'])
+  );
+  expect(midMorningOnTrack.status).toBe('skipped_on_track');
+
+  // Lunch check (1:30 PM, before 2:00 PM Meal Coach): lunch missing + water (1000 ml < 1250 ml target)
+  const lunchDue = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'lunch', '--dry-run'])
+  );
+  expect(lunchDue.status).toBe('dry_run');
+  expect(lunchDue.reasons).toEqual(['meal', 'water']);
+
+  // Toggle meal reminders OFF -> lunch check should only remind about water
+  await page.getByTestId('open-reminders').click();
+  await page.getByTestId('toggle-meal-reminders').click();
+  await expect(page.getByTestId('toggle-meal-reminders')).toHaveAttribute(
+    'aria-checked',
+    'false'
+  );
+
+  const lunchWaterOnly = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'lunch', '--dry-run'])
+  );
+  expect(lunchWaterOnly.status).toBe('dry_run');
+  expect(lunchWaterOnly.reasons).toEqual(['water']);
+
+  // Toggle master reminders OFF -> CLI skips as disabled
+  await page.getByTestId('toggle-reminders-enabled').click();
+  await expect(page.getByTestId('toggle-reminders-enabled')).toHaveAttribute(
+    'aria-checked',
+    'false'
+  );
+
+  const disabledOut = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'lunch', '--dry-run'])
+  );
+  expect(disabledOut.status).toBe('skipped_disabled');
+
+  // Disable push on this device -> removes device from Firestore
+  await page.getByTestId('disable-push-button').click();
+  await expect(page.getByTestId('push-status-badge')).toContainText(
+    'Not subscribed'
+  );
+});
+
+test('syncs Fitbit Air activity, sleep, resting HR, and HRV into Calories, Trends, and daily summary', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('0');
+
+  const today = formatLocalDateOffset(0);
+  const yesterday = formatLocalDateOffset(1);
+  const twoDaysAgo = formatLocalDateOffset(2);
+
+  // Sync 3 days of Fitbit Air rollups via sync-health CLI using fixture payload
+  const fixture = JSON.stringify([
+    {
+      date: today,
+      steps: 8450,
+      caloriesBurned: 2380,
+      activeCalories: 640,
+      activeZoneMinutes: 42,
+      sleepMinutes: 450,
+      restingHeartRateBpm: 58,
+      hrvMs: 64,
+      workouts: [
+        { name: 'Strength Training', durationMin: 45, caloriesKcal: 320 },
+      ],
+    },
+    {
+      date: yesterday,
+      steps: 10200,
+      caloriesBurned: 2620,
+      activeCalories: 810,
+      activeZoneMinutes: 58,
+      sleepMinutes: 420,
+      restingHeartRateBpm: 60,
+      hrvMs: 56,
+      workouts: [{ name: 'Run', durationMin: 35, caloriesKcal: 410 }],
+    },
+    {
+      date: twoDaysAgo,
+      steps: 6850,
+      caloriesBurned: 2200,
+      activeCalories: 490,
+      activeZoneMinutes: 20,
+      sleepMinutes: 480,
+      restingHeartRateBpm: 56,
+      hrvMs: 68,
+      workouts: [],
+    },
+  ]);
+
+  const syncOut = JSON.parse(
+    runScript('scripts/sync-health.ts', ['--fixture-json', fixture])
+  );
+  expect(syncOut.status).toBe('synced');
+  expect(syncOut.daysSynced).toBe(3);
+
+  // Real-time update on Calories tab without reload
+  await expect(page.getByTestId('health-card')).toBeVisible();
+  await expect(page.getByTestId('health-steps')).toContainText('8,450');
+  await expect(page.getByTestId('health-calories-burned')).toContainText(
+    '2,380'
+  );
+  await expect(page.getByTestId('health-active-minutes')).toContainText('42');
+  await expect(page.getByTestId('health-sleep')).toContainText('7h 30m');
+  await expect(page.getByTestId('health-rhr')).toContainText('58 bpm');
+  await expect(page.getByTestId('health-hrv')).toContainText('64 ms');
+  await expect(page.getByTestId('health-workouts')).toContainText(
+    'Strength Training'
+  );
+
+  // Ensure logging water still preserves synced health data across reload
+  await page.getByTestId('water-add-250').click();
+  await expect(page.getByTestId('water-total')).toHaveText('250 / 2500 ml');
+  await page.reload();
+  await expect(page.getByTestId('health-rhr')).toContainText('58 bpm');
+  await expect(page.getByTestId('health-hrv')).toContainText('64 ms');
+
+  // Verify daily-summary CLI exposes Fitbit Air health data for Meal Coach
+  const summary = JSON.parse(runScript('scripts/daily-summary.ts', []));
+  expect(summary.health.steps).toBe(8450);
+  expect(summary.health.caloriesBurned).toBe(2380);
+  expect(summary.health.sleepMinutes).toBe(450);
+  expect(summary.health.restingHeartRateBpm).toBe(58);
+  expect(summary.health.hrvMs).toBe(64);
+  expect(summary.health.workouts).toHaveLength(1);
+
+  // Switch to Trends tab and verify 7-day Activity & Recovery averages
+  // Avg steps: (8450 + 10200 + 6850) / 3 = 8500
+  // Avg burned: (2380 + 2620 + 2200) / 3 = 2400
+  // Avg sleep: (450 + 420 + 480) / 3 = 450m = 7h 30m
+  // Avg RHR: (58 + 60 + 56) / 3 = 58 bpm; Avg HRV: (64 + 56 + 68) / 3 = 63 ms
+  await page.getByTestId('tab-trends').click();
+  await expect(page.getByTestId('trends-health-section')).toBeVisible();
+  await expect(page.getByTestId('trends-avg-steps')).toContainText('8,500');
+  await expect(page.getByTestId('trends-avg-burned')).toContainText('2,400');
+  await expect(page.getByTestId('trends-avg-sleep')).toContainText('7h 30m');
+  await expect(page.getByTestId('trends-avg-rhr')).toContainText('58 bpm');
+  await expect(page.getByTestId('trends-avg-hrv')).toContainText('63 ms');
+
+  // Switch chart metric to HRV and inspect yesterday (56 ms, 60 bpm)
+  await page.getByTestId('trends-health-metric-hrv').click();
+  await page.getByTestId(`trends-health-day-${yesterday}`).click();
+  await expect(page.getByTestId('trends-health-selected')).toContainText(
+    '56 ms'
+  );
+  await expect(page.getByTestId('trends-health-selected')).toContainText(
+    '60 bpm'
+  );
 });

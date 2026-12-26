@@ -63,6 +63,25 @@ async function main() {
     if (data.currency === 'USD') usdTotal += Number(data.amount || 0);
   }
 
+  const dayData = daySnap.exists ? daySnap.data() : undefined;
+  const health = dayData?.health as
+    | {
+        steps?: number;
+        caloriesBurned?: number;
+        activeCalories?: number;
+        activeZoneMinutes?: number;
+        sleepMinutes?: number;
+        restingHeartRateBpm?: number;
+        hrvMs?: number;
+        workouts?: Array<{
+          name: string;
+          durationMin: number;
+          caloriesKcal?: number;
+        }>;
+        syncedAt?: string;
+      }
+    | undefined;
+
   console.log(
     JSON.stringify(
       {
@@ -82,8 +101,19 @@ async function main() {
           carbsG: profile.carbsGoalG - consumed.carbsG,
           fatG: profile.fatGoalG - consumed.fatG,
         },
-        waterMl: daySnap.exists ? Number(daySnap.data()?.waterMl || 0) : 0,
+        waterMl: typeof dayData?.waterMl === 'number' ? Number(dayData.waterMl) : 0,
         mealsCount: meals.length,
+        ...(health
+          ? {
+              health: {
+                ...health,
+                ...(typeof health.caloriesBurned === 'number' &&
+                health.caloriesBurned > 0
+                  ? { netCalories: consumed.calories - health.caloriesBurned }
+                  : {}),
+              },
+            }
+          : {}),
         monthlyExpenses: {
           PEN: Math.round(penTotal * 100) / 100,
           USD: Math.round(usdTotal * 100) / 100,

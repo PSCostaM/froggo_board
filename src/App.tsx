@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   BarChart3,
+  Bell,
   Flame,
   LogOut,
   Settings,
@@ -32,28 +33,37 @@ import {
   deleteExpense,
   deleteFavoriteFood,
   deleteMeal,
+  deletePushDevice,
+  saveNotificationSettings,
   saveProfile,
   setDayWater,
   subscribeDateRangeExpenses,
   subscribeDaySummary,
   subscribeFavorites,
   subscribeMonthExpenses,
+  subscribeNotificationSettings,
   subscribeProfile,
+  subscribePushDevices,
   subscribeRecentNutrition,
   subscribeTodayMeals,
+  upsertPushDevice,
 } from './lib/repository';
 import type { DailyNutritionSnapshot } from './lib/trends';
 import {
+  DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_PROFILE,
   type DaySummary,
   type ExpenseEntry,
   type FavoriteFood,
   type MealEntry,
+  type NotificationSettings,
+  type PushDevice,
   type UserProfile,
 } from './types/models';
 import { CaloriesView } from './components/CaloriesView';
 import { ExpensesView } from './components/ExpensesView';
 import { GoalsModal } from './components/GoalsModal';
+import { RemindersModal } from './components/RemindersModal';
 import { TrendsView } from './components/TrendsView';
 
 type Tab = 'calories' | 'expenses' | 'trends';
@@ -66,6 +76,7 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('calories');
   const [showGoals, setShowGoals] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const todayKey = getTodayDateKey();
@@ -76,6 +87,9 @@ export function App() {
   );
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [notificationSettings, setNotificationSettings] =
+    useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
+  const [pushDevices, setPushDevices] = useState<PushDevice[]>([]);
   const [summary, setSummary] = useState<DaySummary>({
     date: todayKey,
     waterMl: 0,
@@ -117,6 +131,11 @@ export function App() {
     };
 
     const unsubProfile = subscribeProfile(setProfile, handleErr);
+    const unsubNotifications = subscribeNotificationSettings(
+      setNotificationSettings,
+      handleErr
+    );
+    const unsubPushDevices = subscribePushDevices(setPushDevices, handleErr);
     const unsubDay = subscribeDaySummary(todayKey, setSummary, handleErr);
     const unsubMeals = subscribeTodayMeals(todayKey, setMeals, handleErr);
     const unsubFavorites = subscribeFavorites(setFavorites, handleErr);
@@ -128,6 +147,8 @@ export function App() {
 
     return () => {
       unsubProfile();
+      unsubNotifications();
+      unsubPushDevices();
       unsubDay();
       unsubMeals();
       unsubFavorites();
@@ -308,6 +329,18 @@ export function App() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => setShowReminders(true)}
+              data-testid="open-reminders"
+              aria-label="Reminders and push notifications"
+              className="relative rounded-xl border border-neutral-800 bg-neutral-900 p-2 text-neutral-300 hover:bg-neutral-800"
+            >
+              <Bell className="h-4 w-4" />
+              {notificationSettings.enabled && pushDevices.length > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-emerald-400" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowGoals(true)}
               data-testid="open-goals"
               aria-label="Goals and settings"
@@ -427,6 +460,17 @@ export function App() {
           profile={profile}
           onClose={() => setShowGoals(false)}
           onSave={(next) => saveProfile(next)}
+        />
+      )}
+
+      {showReminders && (
+        <RemindersModal
+          settings={notificationSettings}
+          devices={pushDevices}
+          onClose={() => setShowReminders(false)}
+          onSaveSettings={(next) => saveNotificationSettings(next)}
+          onUpsertDevice={(deviceId, input) => upsertPushDevice(deviceId, input)}
+          onDeleteDevice={(deviceId) => deletePushDevice(deviceId)}
         />
       )}
     </div>

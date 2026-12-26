@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   Droplets,
   Flame,
+  Heart,
+  Moon,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -13,9 +16,11 @@ import {
   formatShortWeekday,
 } from '../lib/date';
 import {
+  computeHealthTrends,
   computeMonthlyPace,
   computeNutritionTrends,
   computeSpendingTrends,
+  formatSleepDuration,
   type CurrencyPace,
   type DailyNutritionSnapshot,
 } from '../lib/trends';
@@ -27,6 +32,7 @@ import {
 } from '../types/models';
 
 type NutritionMetric = 'calories' | 'protein' | 'water';
+type HealthMetric = 'steps' | 'burned' | 'sleep' | 'hrv' | 'rhr';
 
 interface TrendsViewProps {
   todayKey: string;
@@ -60,6 +66,8 @@ export function TrendsView({
   const [nutritionMetric, setNutritionMetric] =
     useState<NutritionMetric>('calories');
   const [selectedNutritionDate, setSelectedNutritionDate] = useState(todayKey);
+  const [healthMetric, setHealthMetric] = useState<HealthMetric>('steps');
+  const [selectedHealthDate, setSelectedHealthDate] = useState(todayKey);
   const [spendCurrency, setSpendCurrency] = useState<Currency>(
     profile.defaultCurrency
   );
@@ -72,6 +80,11 @@ export function TrendsView({
   const nutrition = useMemo(
     () => computeNutritionTrends(dateKeys, nutritionSnapshots, profile),
     [dateKeys, nutritionSnapshots, profile]
+  );
+
+  const health = useMemo(
+    () => computeHealthTrends(dateKeys, nutritionSnapshots),
+    [dateKeys, nutritionSnapshots]
   );
 
   const spending = useMemo(
@@ -87,6 +100,23 @@ export function TrendsView({
   const selectedNutritionDay =
     nutrition.days.find((d) => d.dateKey === selectedNutritionDate) ??
     nutrition.days[nutrition.days.length - 1];
+
+  const selectedHealthDay =
+    health.days.find((d) => d.dateKey === selectedHealthDate) ??
+    health.days[health.days.length - 1];
+
+  const healthValues = health.days.map((day) =>
+    healthMetric === 'steps'
+      ? day.steps
+      : healthMetric === 'burned'
+        ? day.caloriesBurned
+        : healthMetric === 'sleep'
+          ? day.sleepMinutes
+          : healthMetric === 'hrv'
+            ? day.hrvMs
+            : day.restingHeartRateBpm
+  );
+  const healthMax = Math.max(...healthValues, 1);
 
   const selectedSpendDay =
     spending.days.find((d) => d.dateKey === selectedSpendDate) ??
@@ -326,6 +356,190 @@ export function TrendsView({
           </div>
         )}
       </section>
+
+      {/* 7-Day Activity & Recovery (Fitbit Air) */}
+      {health.syncedDays > 0 && (
+        <section
+          data-testid="trends-health-section"
+          className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-neutral-100">
+                7-Day Activity &amp; Recovery
+              </h3>
+            </div>
+            <span className="text-[11px] font-medium text-neutral-400">
+              {health.syncedDays}/7 days synced
+            </span>
+          </div>
+
+          {/* Health KPIs */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-3 space-y-1">
+              <p className="text-[11px] text-neutral-400">Avg Steps &amp; Burn</p>
+              <p
+                data-testid="trends-avg-steps"
+                className="text-lg font-bold tabular-nums text-neutral-50"
+              >
+                {health.avgSteps > 0
+                  ? `${health.avgSteps.toLocaleString('en-US')} steps`
+                  : '—'}
+              </p>
+              <p
+                data-testid="trends-avg-burned"
+                className="text-[11px] text-neutral-400 tabular-nums"
+              >
+                {health.avgBurned > 0
+                  ? `${health.avgBurned.toLocaleString('en-US')} kcal/day`
+                  : 'No burn data'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-3 space-y-1">
+              <p className="text-[11px] text-neutral-400">Sleep &amp; Recovery</p>
+              <p
+                data-testid="trends-avg-sleep"
+                className="text-lg font-bold tabular-nums text-neutral-50"
+              >
+                <Moon className="mr-1 inline h-4 w-4 text-indigo-400" />
+                {formatSleepDuration(health.avgSleepMinutes)}
+              </p>
+              <p className="text-[11px] text-neutral-400 tabular-nums">
+                <Heart className="mr-0.5 inline h-3 w-3 text-rose-400" />
+                <span data-testid="trends-avg-rhr">
+                  {health.avgRestingHr > 0 ? `${health.avgRestingHr} bpm` : '—'}
+                </span>{' '}
+                ·{' '}
+                <span data-testid="trends-avg-hrv">
+                  {health.avgHrvMs > 0 ? `${health.avgHrvMs} ms` : '—'}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Metric Switcher */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'steps', label: 'Steps' },
+                { id: 'burned', label: 'Burned' },
+                { id: 'sleep', label: 'Sleep' },
+                { id: 'hrv', label: 'HRV' },
+                { id: 'rhr', label: 'Resting HR' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setHealthMetric(tab.id)}
+                data-testid={`trends-health-metric-${tab.id}`}
+                className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                  healthMetric === tab.id
+                    ? 'bg-emerald-500 text-neutral-950'
+                    : 'border border-neutral-800 bg-neutral-950 text-neutral-300 hover:bg-neutral-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 7-Day Health Bar Chart */}
+          <div className="grid h-28 grid-cols-7 items-end gap-1.5">
+            {health.days.map((day, idx) => {
+              const value = healthValues[idx];
+              const heightPct =
+                value > 0
+                  ? Math.max(10, Math.min(100, (value / healthMax) * 100))
+                  : 4;
+              const isSelected = day.dateKey === selectedHealthDay?.dateKey;
+
+              const barColor =
+                value === 0
+                  ? 'bg-neutral-800'
+                  : healthMetric === 'sleep'
+                    ? 'bg-indigo-400'
+                    : healthMetric === 'hrv'
+                      ? 'bg-cyan-400'
+                      : healthMetric === 'rhr'
+                        ? 'bg-rose-400'
+                        : healthMetric === 'burned'
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400';
+
+              return (
+                <button
+                  key={day.dateKey}
+                  type="button"
+                  onClick={() => setSelectedHealthDate(day.dateKey)}
+                  data-testid={`trends-health-day-${day.dateKey}`}
+                  aria-pressed={isSelected}
+                  className={`flex h-full flex-col items-center justify-end gap-1.5 rounded-xl px-1 py-1 transition ${
+                    isSelected
+                      ? 'bg-neutral-800/80 ring-1 ring-emerald-500/50'
+                      : 'hover:bg-neutral-800/40'
+                  }`}
+                >
+                  <div className="flex w-full flex-1 items-end justify-center">
+                    <div
+                      className={`w-full max-w-[26px] rounded-t-md transition-all duration-300 ${barColor}`}
+                      style={{ height: `${heightPct}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      day.dateKey === todayKey
+                        ? 'text-emerald-400'
+                        : 'text-neutral-400'
+                    }`}
+                  >
+                    {formatShortWeekday(day.dateKey)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedHealthDay && (
+            <div
+              data-testid="trends-health-selected"
+              className="rounded-xl border border-neutral-800/80 bg-neutral-950/70 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div>
+                <p className="font-semibold text-neutral-100">
+                  {formatDisplayDate(selectedHealthDay.dateKey)}
+                  {selectedHealthDay.dateKey === todayKey ? ' (Today)' : ''}
+                </p>
+                <p className="text-[11px] text-neutral-400 tabular-nums">
+                  {selectedHealthDay.steps > 0
+                    ? `${selectedHealthDay.steps.toLocaleString('en-US')} steps`
+                    : '— steps'}{' '}
+                  ·{' '}
+                  {selectedHealthDay.caloriesBurned > 0
+                    ? `${selectedHealthDay.caloriesBurned.toLocaleString('en-US')} kcal burned`
+                    : '— kcal'}
+                </p>
+              </div>
+              <div className="text-right text-[11px] text-neutral-400 tabular-nums">
+                <p className="font-medium text-indigo-300">
+                  Sleep {formatSleepDuration(selectedHealthDay.sleepMinutes)}
+                </p>
+                <p>
+                  RHR{' '}
+                  {selectedHealthDay.restingHeartRateBpm > 0
+                    ? `${selectedHealthDay.restingHeartRateBpm} bpm`
+                    : '—'}{' '}
+                  · HRV{' '}
+                  {selectedHealthDay.hrvMs > 0
+                    ? `${selectedHealthDay.hrvMs} ms`
+                    : '—'}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 7-Day Spending Summary */}
       <section className="grid grid-cols-2 gap-3">

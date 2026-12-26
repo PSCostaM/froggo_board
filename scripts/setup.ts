@@ -36,6 +36,7 @@ Options (production mode):
   --email <email>                Single-owner Google account email for Auth & Firestore rules
   --web-app-id <id>              Optional Firebase Web App ID (when the project has multiple web apps)
   --recaptcha-site-key <key>     Optional reCAPTCHA Enterprise site key for Firebase App Check
+  --vapid-key <key>              Optional Firebase Cloud Messaging Web Push VAPID public key
   --skip-sdkconfig               Skip fetching Web App config via Firebase CLI
   --api-key <key>                Manual Firebase Web API key (used with --skip-sdkconfig)
   --auth-domain <domain>         Manual Firebase authDomain (default: <project>.firebaseapp.com)
@@ -64,7 +65,8 @@ function writeDevelopmentEnv(ownerEmail: string): void {
 function writeProductionEnv(
   sdk: FirebaseSdkConfig,
   ownerEmail: string,
-  recaptchaSiteKey?: string
+  recaptchaSiteKey?: string,
+  vapidKey?: string
 ): void {
   const lines = [
     `VITE_FIREBASE_API_KEY=${sdk.apiKey}`,
@@ -78,6 +80,9 @@ function writeProductionEnv(
   ];
   if (recaptchaSiteKey) {
     lines.push(`VITE_RECAPTCHA_SITE_KEY=${recaptchaSiteKey}`);
+  }
+  if (vapidKey) {
+    lines.push(`VITE_FIREBASE_VAPID_KEY=${vapidKey}`);
   }
   lines.push('');
   writeFileSync(rootPath('.env.production.local'), lines.join('\n'), 'utf-8');
@@ -238,6 +243,10 @@ function main() {
     typeof args['recaptcha-site-key'] === 'string'
       ? args['recaptcha-site-key'].trim()
       : existingProdEnv.VITE_RECAPTCHA_SITE_KEY || undefined;
+  const vapidKey =
+    typeof args['vapid-key'] === 'string'
+      ? args['vapid-key'].trim()
+      : existingProdEnv.VITE_FIREBASE_VAPID_KEY || undefined;
 
   if (args['skip-sdkconfig']) {
     const hasManualSdk =
@@ -261,7 +270,8 @@ function main() {
           appId: (args['app-id'] as string).trim(),
         },
         email,
-        recaptchaSiteKey
+        recaptchaSiteKey,
+        vapidKey
       );
       filesWritten.push('.env.production.local');
     }
@@ -271,7 +281,7 @@ function main() {
         ? args['web-app-id'].trim()
         : undefined;
     const sdk = fetchSdkConfigFromCli(projectId, webAppId);
-    writeProductionEnv(sdk, email, recaptchaSiteKey);
+    writeProductionEnv(sdk, email, recaptchaSiteKey, vapidKey);
     filesWritten.push('.env.production.local');
   }
 
@@ -280,6 +290,7 @@ function main() {
     projectId,
     ownerEmail: email,
     appCheckConfigured: Boolean(recaptchaSiteKey),
+    webPushConfigured: Boolean(vapidKey),
     filesWritten,
   };
 

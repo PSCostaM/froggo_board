@@ -10,10 +10,33 @@ rules_version = '2';
 //   - monthlyBudgetPen, monthlyBudgetUsd: number
 //   - updatedAt: string (ISO 8601)
 //
+// Collection: settings (Document ID: notifications)
+//   - enabled, mealReminders, waterReminders: bool (required)
+//   - leadMinutesBeforeCoach: number (required, 5..120)
+//   - updatedAt: string (required, ISO 8601, 1..64 chars)
+//
+// Collection: pushDevices/{deviceId} (Document ID: ^[A-Za-z0-9_-]{8,80}$)
+//   - token: string (required, 10..512 chars)
+//   - label: string (required, 1..80 chars)
+//   - platform: 'ios-pwa' | 'desktop' | 'mobile-web' (required)
+//   - createdAt: string (required, immutable, 1..64 chars)
+//   - updatedAt: string (required, 1..64 chars)
+//
 // Collection: days (Document ID: YYYY-MM-DD)
 //   - date: string (matches document ID)
 //   - waterMl: number (0..15000)
 //   - coachNote, coachUpdatedAt, updatedAt: string (optional/metadata)
+//   - health: map (optional DailyHealth summary)
+//       - syncedAt: string (required, ISO 8601, 1..64 chars)
+//       - source: 'google-health' | 'manual' (optional)
+//       - steps: number (optional, 0..200000)
+//       - caloriesBurned: number (optional, 0..20000)
+//       - activeCalories: number (optional, 0..15000)
+//       - activeZoneMinutes: number (optional, 0..1440)
+//       - sleepMinutes: number (optional, 0..1440)
+//       - restingHeartRateBpm: number (optional, 25..220)
+//       - hrvMs: number (optional, 1..300)
+//       - workouts: list (optional, 0..10 items)
 //
 // Subcollection: days/{dateKey}/meals/{mealId}
 //   - name: string (required, 1..120 chars)
@@ -55,6 +78,10 @@ service cloud.firestore {
       return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
     }
 
+    function isDeviceId(val) {
+      return val is string && val.matches('^[A-Za-z0-9_-]{8,80}$');
+    }
+
     function isValidCurrency(val) {
       return val == 'PEN' || val == 'USD';
     }
@@ -65,6 +92,44 @@ service cloud.firestore {
 
     function isValidCategory(val) {
       return val in ['food', 'transport', 'groceries', 'bills', 'health', 'shopping', 'other'];
+    }
+
+    function isValidDailyHealth(h) {
+      return h is map
+        && h.keys().hasOnly([
+          'steps',
+          'caloriesBurned',
+          'activeCalories',
+          'activeZoneMinutes',
+          'sleepMinutes',
+          'restingHeartRateBpm',
+          'hrvMs',
+          'workouts',
+          'source',
+          'syncedAt'
+        ])
+        && h.keys().hasAll(['syncedAt'])
+        && h.syncedAt is string
+        && h.syncedAt.size() >= 1
+        && h.syncedAt.size() <= 64
+        && (!('source' in h)
+          || (h.source is string && h.source in ['google-health', 'manual']))
+        && (!('steps' in h)
+          || (h.steps is number && h.steps >= 0 && h.steps <= 200000))
+        && (!('caloriesBurned' in h)
+          || (h.caloriesBurned is number && h.caloriesBurned >= 0 && h.caloriesBurned <= 20000))
+        && (!('activeCalories' in h)
+          || (h.activeCalories is number && h.activeCalories >= 0 && h.activeCalories <= 15000))
+        && (!('activeZoneMinutes' in h)
+          || (h.activeZoneMinutes is number && h.activeZoneMinutes >= 0 && h.activeZoneMinutes <= 1440))
+        && (!('sleepMinutes' in h)
+          || (h.sleepMinutes is number && h.sleepMinutes >= 0 && h.sleepMinutes <= 1440))
+        && (!('restingHeartRateBpm' in h)
+          || (h.restingHeartRateBpm is number && h.restingHeartRateBpm >= 25 && h.restingHeartRateBpm <= 220))
+        && (!('hrvMs' in h)
+          || (h.hrvMs is number && h.hrvMs >= 1 && h.hrvMs <= 300))
+        && (!('workouts' in h)
+          || (h.workouts is list && h.workouts.size() <= 10));
     }
 
     function isValidMeal(data) {
@@ -127,6 +192,46 @@ service cloud.firestore {
         && data.createdAt.size() <= 64;
     }
 
+    function isValidNotificationSettings(data) {
+      return data.keys().hasOnly([
+          'enabled', 'mealReminders', 'waterReminders', 'leadMinutesBeforeCoach', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'enabled', 'mealReminders', 'waterReminders', 'leadMinutesBeforeCoach', 'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.mealReminders is bool
+        && data.waterReminders is bool
+        && data.leadMinutesBeforeCoach is number
+        && data.leadMinutesBeforeCoach >= 5
+        && data.leadMinutesBeforeCoach <= 120
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPushDevice(data) {
+      return data.keys().hasOnly([
+          'token', 'label', 'platform', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'token', 'label', 'platform', 'createdAt', 'updatedAt'
+        ])
+        && data.token is string
+        && data.token.size() >= 10
+        && data.token.size() <= 512
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 80
+        && data.platform in ['ios-pwa', 'desktop', 'mobile-web']
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 64
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 1
+        && data.updatedAt.size() <= 64;
+    }
+
     match /settings/profile {
       allow read: if isOwner();
       allow write: if isOwner()
@@ -152,14 +257,34 @@ service cloud.firestore {
         && request.resource.data.monthlyBudgetUsd >= 0;
     }
 
+    match /settings/notifications {
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && isValidNotificationSettings(request.resource.data);
+    }
+
+    match /pushDevices/{deviceId} {
+      allow list: if isOwner();
+      allow get, delete: if isOwner() && isDeviceId(deviceId);
+      allow create: if isOwner()
+        && isDeviceId(deviceId)
+        && isValidPushDevice(request.resource.data);
+      allow update: if isOwner()
+        && isDeviceId(deviceId)
+        && isValidPushDevice(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
     match /days/{dateKey} {
       allow read: if isOwner() && isDateKey(dateKey);
-      allow write: if isOwner()
+      allow create, update: if isOwner()
         && isDateKey(dateKey)
         && request.resource.data.date == dateKey
         && request.resource.data.waterMl is number
         && request.resource.data.waterMl >= 0
-        && request.resource.data.waterMl <= 15000;
+        && request.resource.data.waterMl <= 15000
+        && (!('health' in request.resource.data)
+          || isValidDailyHealth(request.resource.data.health));
 
       match /meals/{mealId} {
         allow read: if isOwner() && isDateKey(dateKey);
