@@ -7,7 +7,7 @@ export const VAPID_KEY =
   (import.meta.env.VITE_FIREBASE_VAPID_KEY as string | undefined)?.trim() || '';
 
 export interface ReminderSlotInfo {
-  id: 'morning' | 'mid-morning' | 'lunch' | 'afternoon' | 'dinner';
+  id: 'morning' | 'breakfast' | 'afternoon' | 'lunch' | 'dinner';
   timeLabel: string;
   title: string;
   detail: string;
@@ -18,36 +18,36 @@ export const REMINDER_SCHEDULE: ReminderSlotInfo[] = [
   {
     id: 'morning',
     timeLabel: '9:00 AM',
+    title: 'Morning Hydration Nudge',
+    detail: 'Only fires if water is behind pace',
+    kind: 'water-only',
+  },
+  {
+    id: 'breakfast',
+    timeLabel: '11:30 AM',
     title: 'Breakfast & Water Check',
-    detail: '30 min before 9:30 AM Meal Coach',
+    detail: '30 min before 12:00 PM Lunch Coach',
     kind: 'meal-and-water',
   },
   {
-    id: 'mid-morning',
-    timeLabel: '11:30 AM',
-    title: 'Hydration Nudge',
+    id: 'afternoon',
+    timeLabel: '3:00 PM',
+    title: 'Afternoon Hydration Nudge',
     detail: 'Only fires if water is behind pace',
     kind: 'water-only',
   },
   {
     id: 'lunch',
-    timeLabel: '1:30 PM',
-    title: 'Lunch & Water Check',
-    detail: '30 min before 2:00 PM Meal Coach',
-    kind: 'meal-and-water',
-  },
-  {
-    id: 'afternoon',
     timeLabel: '5:00 PM',
-    title: 'Hydration Nudge',
-    detail: 'Only fires if water is behind pace',
-    kind: 'water-only',
+    title: 'Lunch & Water Check',
+    detail: '30 min before 5:30 PM Dinner Coach',
+    kind: 'meal-and-water',
   },
   {
     id: 'dinner',
     timeLabel: '8:30 PM',
-    title: 'Dinner & Water Check',
-    detail: '30 min before 9:00 PM Meal Coach',
+    title: 'Dinner & Water Wrap-Up',
+    detail: 'Evening check to log dinner & finish water',
     kind: 'meal-and-water',
   },
 ];

@@ -600,11 +600,11 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
   await page.getByTestId('sign-in-button').click();
   await expect(page.getByTestId('calories-consumed')).toHaveText('0');
 
-  // Open Reminders modal and confirm pre-Meal Coach schedule is visible
+  // Open Reminders modal and confirm aligned pre-Meal Coach schedule is visible
   await page.getByTestId('open-reminders').click();
   await expect(page.getByTestId('reminders-schedule')).toContainText('9:00 AM');
   await expect(page.getByTestId('reminders-schedule')).toContainText('11:30 AM');
-  await expect(page.getByTestId('reminders-schedule')).toContainText('1:30 PM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('3:00 PM');
   await expect(page.getByTestId('reminders-schedule')).toContainText('5:00 PM');
   await expect(page.getByTestId('reminders-schedule')).toContainText('8:30 PM');
 
@@ -628,23 +628,23 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
     'true'
   );
 
-  // Morning check (9:00 AM, 30 min before 9:30 AM Meal Coach): neither breakfast nor water logged
+  // Morning hydration nudge (9:00 AM): water is 0 ml -> triggers water-only reminder
   const morningDue = JSON.parse(
     runScript('scripts/send-reminder.ts', ['--slot', 'morning', '--dry-run'])
   );
   expect(morningDue.status).toBe('dry_run');
-  expect(morningDue.reasons).toEqual(['meal', 'water']);
+  expect(morningDue.reasons).toEqual(['water']);
   expect(morningDue.deviceCount).toBe(1);
-  expect(morningDue.notification.body).toContain('9:30 AM');
 
-  // Mid-morning extra water nudge (11:30 AM): water is 0 ml -> triggers water-only reminder
-  const midMorningDue = JSON.parse(
-    runScript('scripts/send-reminder.ts', ['--slot', 'mid-morning', '--dry-run'])
+  // Breakfast check (11:30 AM, 30 min before 12:00 PM Lunch Coach): neither breakfast nor water logged
+  const breakfastDue = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'breakfast', '--dry-run'])
   );
-  expect(midMorningDue.status).toBe('dry_run');
-  expect(midMorningDue.reasons).toEqual(['water']);
+  expect(breakfastDue.status).toBe('dry_run');
+  expect(breakfastDue.reasons).toEqual(['meal', 'water']);
+  expect(breakfastDue.notification.body).toContain('12:00 PM');
 
-  // Log breakfast + 1000 ml water -> both morning and mid-morning should skip as on-track
+  // Log breakfast + 1000 ml water -> both morning and breakfast checks skip as on-track
   runScript('scripts/log-meal.ts', [
     '--name',
     'Oats & Eggs',
@@ -669,17 +669,26 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
   );
   expect(morningOnTrack.status).toBe('skipped_on_track');
 
-  const midMorningOnTrack = JSON.parse(
-    runScript('scripts/send-reminder.ts', ['--slot', 'mid-morning', '--dry-run'])
+  const breakfastOnTrack = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'breakfast', '--dry-run'])
   );
-  expect(midMorningOnTrack.status).toBe('skipped_on_track');
+  expect(breakfastOnTrack.status).toBe('skipped_on_track');
 
-  // Lunch check (1:30 PM, before 2:00 PM Meal Coach): lunch missing + water (1000 ml < 1250 ml target)
+  // Lunch check (5:00 PM, 30 min before 5:30 PM Dinner Coach): lunch missing + water (1000 ml < 1875 ml target)
   const lunchDue = JSON.parse(
     runScript('scripts/send-reminder.ts', ['--slot', 'lunch', '--dry-run'])
   );
   expect(lunchDue.status).toBe('dry_run');
   expect(lunchDue.reasons).toEqual(['meal', 'water']);
+  expect(lunchDue.notification.body).toContain('5:30 PM');
+
+  // Evening dinner check (8:30 PM): evening wrap-up does not reference stale 9:00 PM coach
+  const dinnerDue = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'dinner', '--dry-run'])
+  );
+  expect(dinnerDue.status).toBe('dry_run');
+  expect(dinnerDue.reasons).toEqual(['meal', 'water']);
+  expect(dinnerDue.notification.body).toContain('Evening check-in');
 
   // Toggle meal reminders OFF -> lunch check should only remind about water
   await page.getByTestId('open-reminders').click();
@@ -822,4 +831,60 @@ test('syncs Fitbit Air activity, sleep, resting HR, and HRV into Calories, Trend
   await expect(page.getByTestId('trends-health-selected')).toContainText(
     '60 bpm'
   );
+});
+
+test('shows pre-meal coach schedule (7:30 AM, 12:00 PM, 5:30 PM), switches meal previews, and reports loggedSlots', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('sign-in-button').click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('0');
+
+  // Confirm updated pre-meal schedule header
+  await expect(page.getByTestId('coach-schedule')).toHaveText(
+    '7:30 AM · 12:00 PM · 5:30 PM'
+  );
+  await expect(page.getByTestId('coach-upcoming-label')).toBeVisible();
+
+  // Switch between Breakfast, Lunch, and Dinner suggestions before each meal
+  await page.getByTestId('coach-slot-breakfast').click();
+  await expect(page.getByTestId('coach-suggestions')).toContainText(
+    'Egg White & Spinach Omelette + Toast'
+  );
+
+  await page.getByTestId('coach-slot-lunch').click();
+  await expect(page.getByTestId('coach-suggestions')).toContainText(
+    'Grilled Chicken & Quinoa Bowl'
+  );
+
+  await page.getByTestId('coach-slot-dinner').click();
+  await expect(page.getByTestId('coach-suggestions')).toContainText(
+    'Salmon, Avocado & Brown Rice'
+  );
+
+  // Quick Log a dinner suggestion and verify it saves into the Dinner slot
+  await page
+    .getByTestId('coach-suggestions')
+    .getByRole('button', { name: 'Quick Log' })
+    .first()
+    .click();
+
+  await expect(page.getByTestId('meals-list')).toContainText('Dinner');
+
+  // Save a coach note via CLI and confirm updated timestamp renders in UI
+  runScript('scripts/log-meal.ts', [
+    '--coach-note',
+    'Pre-dinner check: aim for 550 kcal and 45g protein tonight.',
+  ]);
+  await expect(page.getByTestId('coach-note')).toContainText(
+    'Pre-dinner check: aim for 550 kcal'
+  );
+  await expect(page.getByTestId('coach-updated-at')).toContainText('Updated');
+
+  // Verify daily-summary CLI includes loggedSlots, meals list, and localTime
+  const summary = JSON.parse(runScript('scripts/daily-summary.ts', []));
+  expect(summary.loggedSlots).toContain('dinner');
+  expect(summary.meals).toHaveLength(1);
+  expect(summary.meals[0].slot).toBe('dinner');
+  expect(summary.localTime).toMatch(/^\d{2}:\d{2}$/);
 });

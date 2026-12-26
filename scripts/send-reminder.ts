@@ -5,7 +5,7 @@ import {
   parseArgs,
 } from './firebase-admin.ts';
 
-type ReminderSlot = 'morning' | 'mid-morning' | 'lunch' | 'afternoon' | 'dinner';
+type ReminderSlot = 'morning' | 'breakfast' | 'afternoon' | 'lunch' | 'dinner';
 
 interface SlotConfig {
   id: ReminderSlot;
@@ -18,31 +18,30 @@ interface SlotConfig {
 const SLOT_CONFIGS: Record<ReminderSlot, SlotConfig> = {
   morning: {
     id: 'morning',
-    mealSlot: 'breakfast',
-    mealLabel: 'breakfast',
-    coachTime: '9:30 AM',
     waterPaceRatio: 0.15,
   },
-  'mid-morning': {
-    id: 'mid-morning',
+  breakfast: {
+    id: 'breakfast',
+    mealSlot: 'breakfast',
+    mealLabel: 'breakfast',
+    coachTime: '12:00 PM',
     waterPaceRatio: 0.35,
+  },
+  afternoon: {
+    id: 'afternoon',
+    waterPaceRatio: 0.55,
   },
   lunch: {
     id: 'lunch',
     mealSlot: 'lunch',
     mealLabel: 'lunch',
-    coachTime: '2:00 PM',
-    waterPaceRatio: 0.5,
-  },
-  afternoon: {
-    id: 'afternoon',
+    coachTime: '5:30 PM',
     waterPaceRatio: 0.75,
   },
   dinner: {
     id: 'dinner',
     mealSlot: 'dinner',
     mealLabel: 'dinner',
-    coachTime: '9:00 PM',
     waterPaceRatio: 0.9,
   },
 };
@@ -60,7 +59,7 @@ Evaluates today's Froggo Board meals, water intake, and reminder settings,
 then sends a smart FCM Web Push notification to registered devices if needed.
 
 Options:
-  --slot <slot>         morning | mid-morning | lunch | afternoon | dinner | auto (default: auto)
+  --slot <slot>         morning | breakfast | afternoon | lunch | dinner | auto (default: auto)
   --date <YYYY-MM-DD>   Target date (default: today local)
   --force               Send even if disabled or already on track
   --dry-run             Evaluate and print JSON without sending an FCM push
@@ -70,9 +69,9 @@ Options:
 function inferSlotFromLocalTime(now: Date = new Date()): ReminderSlot {
   const minutes = now.getHours() * 60 + now.getMinutes();
   if (minutes < 10 * 60 + 30) return 'morning';
-  if (minutes < 12 * 60 + 30) return 'mid-morning';
-  if (minutes < 15 * 60 + 30) return 'lunch';
-  if (minutes < 18 * 60 + 30) return 'afternoon';
+  if (minutes < 13 * 60 + 30) return 'breakfast';
+  if (minutes < 16 * 60 + 15) return 'afternoon';
+  if (minutes < 19 * 60) return 'lunch';
   return 'dinner';
 }
 
@@ -80,11 +79,14 @@ function resolveSlot(raw: string | boolean | undefined): ReminderSlot {
   if (!raw || raw === true || raw === 'auto') {
     return inferSlotFromLocalTime();
   }
+  if (raw === 'mid-morning') {
+    return 'breakfast';
+  }
   if (raw in SLOT_CONFIGS) {
     return raw as ReminderSlot;
   }
   throw new Error(
-    `Invalid --slot "${raw}". Use morning, mid-morning, lunch, afternoon, dinner, or auto.`
+    `Invalid --slot "${raw}". Use morning, breakfast, afternoon, lunch, dinner, or auto.`
   );
 }
 
@@ -185,10 +187,14 @@ async function main() {
   let body: string;
   if (needsMeal && needsWater) {
     title = `Log ${slotConfig.mealLabel} & drink water`;
-    body = `Before your ${slotConfig.coachTime} Meal Coach: log your ${slotConfig.mealLabel} and catch up on water (${waterMl} / ${waterGoalMl} ml).`;
+    body = slotConfig.coachTime
+      ? `Before your ${slotConfig.coachTime} Meal Coach: log your ${slotConfig.mealLabel} and catch up on water (${waterMl} / ${waterGoalMl} ml).`
+      : `Evening check-in: log your ${slotConfig.mealLabel} and finish today's water (${waterMl} / ${waterGoalMl} ml).`;
   } else if (needsMeal) {
     title = `Log your ${slotConfig.mealLabel}`;
-    body = `Your ${slotConfig.coachTime} Meal Coach runs soon — log what you ate so your macro targets stay accurate.`;
+    body = slotConfig.coachTime
+      ? `Your ${slotConfig.coachTime} Meal Coach runs soon — log what you ate so your macro targets stay accurate.`
+      : `Evening check-in: log your ${slotConfig.mealLabel} so today's calorie and macro totals stay accurate.`;
   } else if (needsWater) {
     title = 'Time to drink water';
     body = `Hydration check: ${waterMl} / ${waterGoalMl} ml logged today (pace target: ${expectedWaterMl} ml). Grab a glass!`;

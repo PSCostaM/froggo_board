@@ -302,7 +302,7 @@ export function RemindersModal({
           />
           <ToggleRow
             label="Log Food Reminders"
-            description="30 min before Meal Coach (9:00 AM, 1:30 PM, 8:30 PM)"
+            description="Before Meal Coach & evening check (11:30 AM, 5:00 PM, 8:30 PM)"
             checked={settings.mealReminders}
             disabled={savingToggle || !settings.enabled}
             testId="toggle-meal-reminders"
@@ -310,7 +310,7 @@ export function RemindersModal({
           />
           <ToggleRow
             label="Drink Water Nudges"
-            description="Checks pace at meal times + 11:30 AM & 5:00 PM"
+            description="Checks pace at meal times + 9:00 AM & 3:00 PM"
             checked={settings.waterReminders}
             disabled={savingToggle || !settings.enabled}
             testId="toggle-water-reminders"

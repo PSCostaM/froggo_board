@@ -153,5 +153,6 @@ The `scripts/` CLI tools use `firebase-admin` to log meals, coach notes, and exp
    - Open Froggo Board (from your iPhone Home Screen on iOS), tap the **Bell** icon in the top bar, and tap **Enable Push on This Device**.
 7. In Antigravity (or your preferred scheduler), configure recurring jobs:
    - **Daily 6:30 AM Gmail scan**: read bank/receipt emails and call `scripts/log-expense.ts --message-id <gmail-id> ...` (automatically deduplicates by message ID).
-   - **Meal Coach (9:30 AM, 2:00 PM, 9:00 PM)**: read `scripts/daily-summary.ts` and save a short suggestion with `scripts/log-meal.ts --coach-note "..."`.
-   - **Pre-Meal Coach & Hydration Reminders (9:00 AM, 11:30 AM, 1:30 PM, 5:00 PM, 8:30 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.
+   - **Pre-Meal Coach (7:30 AM, 12:00 PM, 5:30 PM)**: read `scripts/daily-summary.ts` and save a tailored upcoming-meal suggestion (breakfast, lunch, or dinner) with `scripts/log-meal.ts --coach-note "..."`.
+   - **Fitbit Air Health Sync (7:15 AM, 11:15 AM, 5:15 PM)**: run `scripts/sync-health.ts --days 3` before Meal Coach runs.
+   - **Meal & Hydration Reminders (9:00 AM, 11:30 AM, 3:00 PM, 5:00 PM, 8:30 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.

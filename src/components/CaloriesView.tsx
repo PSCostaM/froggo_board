@@ -19,7 +19,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getMealSuggestions, inferCurrentSlot } from '../lib/coach';
+import {
+  getMealSuggestions,
+  inferCurrentSlot,
+  inferUpcomingMealSlot,
+  MEAL_COACH_SCHEDULE_LABEL,
+} from '../lib/coach';
 import { formatDisplayDate } from '../lib/date';
 import { formatSleepDuration } from '../lib/trends';
 import { analyzeMealPhoto, analyzeMealText } from '../lib/vision';
@@ -104,6 +109,16 @@ function formatPortionLabel(portion: number): string {
   return Number.isInteger(portion) ? `${portion}x` : `${portion.toFixed(1)}x`;
 }
 
+function formatCoachUpdatedTime(iso?: string): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function CaloriesView({
   dateKey,
   profile,
@@ -131,6 +146,9 @@ export function CaloriesView({
   const [mealSource, setMealSource] = useState<'manual' | 'automation'>('manual');
   const [formError, setFormError] = useState<string | null>(null);
   const [favSavedIds, setFavSavedIds] = useState<Record<string, boolean>>({});
+  const [selectedCoachSlot, setSelectedCoachSlot] = useState<MealSlot | null>(
+    null
+  );
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const libraryInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -164,9 +182,16 @@ export function CaloriesView({
     [plates]
   );
 
+  const upcomingCoachSlot = useMemo(
+    () => inferUpcomingMealSlot(meals.map((m) => m.slot)),
+    [meals]
+  );
+  const activeCoachSlot = selectedCoachSlot ?? upcomingCoachSlot;
+  const coachUpdatedLabel = formatCoachUpdatedTime(summary.coachUpdatedAt);
+
   const suggestions = useMemo(
-    () => getMealSuggestions(totals, profile),
-    [totals, profile]
+    () => getMealSuggestions(totals, profile, activeCoachSlot),
+    [totals, profile, activeCoachSlot]
   );
 
   const caloriePct = Math.min(
@@ -784,15 +809,18 @@ export function CaloriesView({
 
       {/* Meal Coach */}
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-emerald-400" />
             <h3 className="text-sm font-semibold text-neutral-100">
               Meal Coach
             </h3>
           </div>
-          <span className="text-[11px] text-neutral-400">
-            9:30 AM · 2:00 PM · 9:00 PM
+          <span
+            data-testid="coach-schedule"
+            className="text-[11px] text-neutral-400"
+          >
+            {MEAL_COACH_SCHEDULE_LABEL}
           </span>
         </div>
 
@@ -801,11 +829,54 @@ export function CaloriesView({
             data-testid="coach-note"
             className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-xs text-emerald-100 leading-relaxed"
           >
-            {summary.coachNote}
+            <p>{summary.coachNote}</p>
+            {coachUpdatedLabel && (
+              <p
+                data-testid="coach-updated-at"
+                className="mt-1.5 text-[10px] text-emerald-300/75"
+              >
+                Updated {coachUpdatedLabel}
+              </p>
+            )}
           </div>
         )}
 
         <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span
+              data-testid="coach-upcoming-label"
+              className="font-medium text-neutral-300"
+            >
+              {selectedCoachSlot && selectedCoachSlot !== upcomingCoachSlot
+                ? `Previewing ${SLOT_LABELS[activeCoachSlot]}`
+                : `Up next: ${SLOT_LABELS[upcomingCoachSlot]}`}
+            </span>
+            <span className="text-neutral-500">Pick meal to plan ahead</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {MEAL_SLOTS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() =>
+                  setSelectedCoachSlot(
+                    item.id === upcomingCoachSlot ? null : item.id
+                  )
+                }
+                data-testid={`coach-slot-${item.id}`}
+                className={`rounded-xl py-1.5 text-[11px] font-medium transition ${
+                  activeCoachSlot === item.id
+                    ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-300'
+                    : 'border border-neutral-800 bg-neutral-950/70 text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div data-testid="coach-suggestions" className="space-y-2">
           {suggestions.map((item) => (
             <div
               key={item.name}

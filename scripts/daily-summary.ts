@@ -82,10 +82,19 @@ async function main() {
       }
     | undefined;
 
+  const now = new Date();
+  const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(
+    now.getMinutes()
+  ).padStart(2, '0')}`;
+  const loggedSlots = Array.from(
+    new Set(meals.map((m) => m.slot).filter(Boolean))
+  );
+
   console.log(
     JSON.stringify(
       {
         date: dateKey,
+        localTime,
         monthKey,
         goals: {
           caloriesGoal: profile.caloriesGoal,
@@ -103,6 +112,23 @@ async function main() {
         },
         waterMl: typeof dayData?.waterMl === 'number' ? Number(dayData.waterMl) : 0,
         mealsCount: meals.length,
+        loggedSlots,
+        meals: meals.map((m) => ({
+          name: m.name,
+          slot: m.slot,
+          calories: m.calories,
+          proteinG: m.proteinG,
+          carbsG: m.carbsG,
+          fatG: m.fatG,
+        })),
+        ...(typeof dayData?.coachNote === 'string'
+          ? {
+              coachNote: dayData.coachNote,
+              ...(typeof dayData?.coachUpdatedAt === 'string'
+                ? { coachUpdatedAt: dayData.coachUpdatedAt }
+                : {}),
+            }
+          : {}),
         ...(health
           ? {
               health: {
