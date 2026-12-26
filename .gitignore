@@ -9,11 +9,14 @@ tsconfig.tsbuildinfo
 firestore.rules
 *.service-account*.json
 service-account*.json
+*google-health*.json
 firebase-debug.log
 firestore-debug.log
+auth-debug.log
 ui-debug.log
 playwright-report/
 test-results/
 .firebase/
+brain/
 graphify-out/
 .DS_Store

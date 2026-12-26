@@ -30,11 +30,11 @@ Existing files:
 - `README.md` and `LICENSE` — Project overview, quick start, AI-agent deploy prompt, and MIT license.
 - `docs/SETUP.md` and `docs/AGENT_DEPLOY.md` — Human setup guide and harness-agnostic AI agent deployment runbook.
 - `src/App.tsx`, `src/main.tsx`, `src/index.css` — App shell, auth gate, tab navigation, and PWA setup.
-- `src/components/` — `CaloriesView.tsx`, `ExpensesView.tsx`, and `GoalsModal.tsx`.
-- `src/lib/` — `firebase.ts`, `repository.ts`, `vision.ts`, `coach.ts`, and `date.ts`.
+- `src/components/` — `CaloriesView.tsx`, `ExpensesView.tsx`, `TrendsView.tsx`, `GoalsModal.tsx`, and `RemindersModal.tsx`.
+- `src/lib/` — `firebase.ts`, `repository.ts`, `vision.ts`, `coach.ts`, `notifications.ts`, `trends.ts`, and `date.ts`.
 - `src/types/models.ts` — Shared TypeScript domain types and defaults.
-- `public/` — `manifest.webmanifest`, `icon.svg`, PNG app icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`), and `sw.js` for iPhone Home Screen install.
-- `scripts/` — `project-config.ts`, `setup.ts`, `doctor.ts`, `deploy.ts`, `firebase-admin.ts`, `log-meal.ts`, `log-expense.ts`, and `daily-summary.ts`.
+- `public/` — `manifest.webmanifest`, `icon.svg`, PNG app icons (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`), `privacy.html`, and `sw.js` for iPhone Home Screen install and Web Push.
+- `scripts/` — `project-config.ts`, `setup.ts`, `doctor.ts`, `deploy.ts`, `firebase-admin.ts`, `log-meal.ts`, `log-expense.ts`, `daily-summary.ts`, `send-reminder.ts`, `google-health-auth.ts`, and `sync-health.ts`.
 - `firestore.rules.template` and `firestore.indexes.json` — Tracked single-owner Firestore security rules template (`{{OWNER_EMAIL}}`) and index config (`firestore.rules` is generated locally by `pnpm app:setup` and gitignored).
 - `firebase.json` and `.firebaserc.example` — Firebase Hosting, Local Emulator Suite config (`demo-froggo-board`), and `.firebaserc` template (`.firebaserc` is generated locally and gitignored).
 - `e2e/froggo-board.spec.ts` and `playwright.config.ts` — Playwright mobile-viewport E2E suite.
@@ -43,15 +43,17 @@ Existing files:
 ### Firestore Data Model
 
 - `settings/profile` — Daily calorie, macro, water targets, default currency, and monthly PEN/USD budgets.
-- `days/{YYYY-MM-DD}` — Daily summary (`date`, `waterMl`, `coachNote`, `coachUpdatedAt`, `updatedAt`).
+- `settings/notifications` — Push reminder preferences (`enabled`, `mealReminders`, `waterReminders`, `leadMinutesBeforeCoach`, `updatedAt`).
+- `pushDevices/{deviceId}` — Registered FCM Web Push tokens (`token`, `label`, `platform`, `createdAt`, `updatedAt`).
+- `days/{YYYY-MM-DD}` — Daily summary (`date`, `waterMl`, `coachNote`, `coachUpdatedAt`, optional `health` Fitbit/Google Health metrics, `updatedAt`).
 - `days/{YYYY-MM-DD}/meals/{mealId}` — Meals (`name`, `slot`, `calories`, `proteinG`, `carbsG`, `fatG`, optional `items[]` sub-plates, `source`, `createdAt`).
 - `favorites/{favoriteId}` — Reusable favorite plates (`name`, `calories`, `proteinG`, `carbsG`, `fatG`, `createdAt`).
 - `expenses/{expenseId}` — Expenses (`monthKey` `YYYY-MM`, `date`, `merchant`, `category`, `amount`, `currency` `PEN|USD`, `notes`, `source`, `sourceMessageId`, `createdAt`).
 
-## 3. Persistent Project Brain (Intended Structure)
+## 3. Persistent Project Brain (Local, Gitignored)
 
-The `brain/` directory does not exist yet. Do not create it unless the user requests it.
-Once created, read the essential files below before making meaningful code changes:
+The `brain/` directory is gitignored so personal project memory stays local when the repository is public.
+Read the essential files below (when present in the local workspace) before making meaningful code changes:
 
 - `brain/00_Index.md` — Navigation map of project memory.
 - `brain/Project_Status.md` — Current milestone, completed work, and blockers.
@@ -147,6 +149,6 @@ pnpm exec tsx scripts/daily-summary.ts --help  # Read today's nutrition and mont
 
 - Canonical instructions: `AGENTS.md` (never create a separate `CLAUDE.md`).
 - Setup & deployment docs: `README.md`, `docs/SETUP.md`, and `docs/AGENT_DEPLOY.md` (harness-agnostic AI deployment runbook).
-- Planned project memory: `brain/00_Index.md` (intended, not yet created).
+- Local project memory (gitignored): `brain/00_Index.md`.
 - Local tools: `graphify --help`, Firebase Local Emulator Suite (`pnpm emulators`), Playwright (`pnpm test:e2e:emulators`).
 - Antigravity workflows: `/automation` (6:30 AM Gmail expense scan and 3-hour meal coach), Gmail plugin (optional).

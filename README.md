@@ -7,8 +7,10 @@ A single-user Progressive Web App (PWA) for iPhone and desktop that tracks **dai
 - **Daily Calories & Macros**: Log single or multi-plate meals, track protein/carbs/fat, reuse Favorite Foods, and track daily hydration.
 - **In-App AI Meal Analysis**: Snap or upload a meal photo (including iPhone `.heic`) or type a meal description to auto-fill itemized plates via **Firebase AI Logic (Gemini)**, with per-plate portion scaling (`0.5x`–`3x`).
 - **Monthly Multi-Currency Expenses**: Track `PEN` and `USD` spending separately with per-currency budgets, category breakdown, and currency filters.
+- **7-Day Trends & Health Sync**: View 7-day nutrition, spending pace, and optional Fitbit / Google Health API v4 metrics (steps, calories burned, active zone minutes, sleep, resting heart rate, HRV, and workouts).
+- **Native Web Push Reminders**: Opt-in FCM push reminders for meals and hydration on iPhone Home Screen PWA and desktop browsers.
 - **Real-Time Sync & Single-Owner Security**: Cloud Firestore sync with strict single-owner Google Sign-In enforced in both UI and Firestore Security Rules.
-- **Automation CLI Bridge**: Local TypeScript scripts (`scripts/log-meal.ts`, `scripts/log-expense.ts`, `scripts/daily-summary.ts`) for optional scheduled meal coaching and Gmail receipt ingestion with message-ID deduplication.
+- **Automation CLI Bridge**: Local TypeScript scripts (`scripts/log-meal.ts`, `scripts/log-expense.ts`, `scripts/daily-summary.ts`, `scripts/send-reminder.ts`, `scripts/sync-health.ts`) for optional scheduled meal coaching, push reminders, health sync, and Gmail receipt ingestion with message-ID deduplication.
 - **iPhone Home Screen PWA**: Standalone iOS support with safe-area padding, app icons, and offline-ready manifest.
 
 ---
@@ -71,11 +73,11 @@ On iPhone, open **`https://<your-firebase-project-id>.firebaseapp.com`** in Safa
 
 ```text
 ├── src/                      # React 19 + TypeScript + Tailwind CSS 4 PWA
-│   ├── components/           # CaloriesView, ExpensesView, GoalsModal
-│   ├── lib/                  # Firebase Auth/Firestore, repository, AI vision, coach, date utils
+│   ├── components/           # CaloriesView, ExpensesView, TrendsView, GoalsModal, RemindersModal
+│   ├── lib/                  # Firebase Auth/Firestore, repository, AI vision, coach, notifications, trends, date utils
 │   └── types/                # Shared domain models and defaults
-├── public/                   # PWA manifest, service worker, iOS/Android icons
-├── scripts/                  # Bootstrap, doctor, deploy, and Firebase Admin automation CLIs
+├── public/                   # PWA manifest, service worker, privacy page, iOS/Android icons
+├── scripts/                  # Bootstrap, doctor, deploy, reminders, health sync, and Admin automation CLIs
 ├── e2e/                      # Playwright mobile-viewport E2E suite (runs against emulators)
 ├── docs/
 │   ├── SETUP.md              # Step-by-step human setup and iPhone install guide
