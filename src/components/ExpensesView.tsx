@@ -218,7 +218,7 @@ export function ExpensesView({
             </h3>
           </div>
           <span className="text-[11px] text-neutral-400">
-            Synced daily at 6:30 AM
+            Synced daily at 6:00 AM
           </span>
         </div>
 

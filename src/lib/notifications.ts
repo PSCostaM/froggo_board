@@ -24,9 +24,9 @@ export const REMINDER_SCHEDULE: ReminderSlotInfo[] = [
   },
   {
     id: 'breakfast',
-    timeLabel: '11:30 AM',
+    timeLabel: '11:00 AM',
     title: 'Breakfast & Water Check',
-    detail: '30 min before 12:00 PM Lunch Coach',
+    detail: '1 hr before 12:00 PM Lunch Coach',
     kind: 'meal-and-water',
   },
   {
@@ -40,12 +40,12 @@ export const REMINDER_SCHEDULE: ReminderSlotInfo[] = [
     id: 'lunch',
     timeLabel: '5:00 PM',
     title: 'Lunch & Water Check',
-    detail: '30 min before 5:30 PM Dinner Coach',
+    detail: '1 hr before 6:00 PM Dinner Coach',
     kind: 'meal-and-water',
   },
   {
     id: 'dinner',
-    timeLabel: '8:30 PM',
+    timeLabel: '8:00 PM',
     title: 'Dinner & Water Wrap-Up',
     detail: 'Evening check to log dinner & finish water',
     kind: 'meal-and-water',

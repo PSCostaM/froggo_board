@@ -175,7 +175,7 @@ test('syncs CLI automation writes in real time and deduplicates Gmail expenses',
     'Aim for a lighter high-protein dinner'
   );
 
-  // Simulate 6:30 AM Gmail expense scan running twice with the same message ID
+  // Simulate 6:00 AM Gmail expense scan running twice with the same message ID
   const firstRun = JSON.parse(
     runScript('scripts/log-expense.ts', [
       '--merchant',
@@ -612,10 +612,10 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
   // Open Reminders modal and confirm aligned pre-Meal Coach schedule is visible
   await page.getByTestId('open-reminders').click();
   await expect(page.getByTestId('reminders-schedule')).toContainText('9:00 AM');
-  await expect(page.getByTestId('reminders-schedule')).toContainText('11:30 AM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('11:00 AM');
   await expect(page.getByTestId('reminders-schedule')).toContainText('3:00 PM');
   await expect(page.getByTestId('reminders-schedule')).toContainText('5:00 PM');
-  await expect(page.getByTestId('reminders-schedule')).toContainText('8:30 PM');
+  await expect(page.getByTestId('reminders-schedule')).toContainText('8:00 PM');
 
   // Register this device for push notifications (emulator mode)
   await page.getByTestId('enable-push-button').click();
@@ -645,7 +645,7 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
   expect(morningDue.reasons).toEqual(['water']);
   expect(morningDue.deviceCount).toBe(1);
 
-  // Breakfast check (11:30 AM, 30 min before 12:00 PM Lunch Coach): neither breakfast nor water logged
+  // Breakfast check (11:00 AM, 1 hr before 12:00 PM Lunch Coach): neither breakfast nor water logged
   const breakfastDue = JSON.parse(
     runScript('scripts/send-reminder.ts', ['--slot', 'breakfast', '--dry-run'])
   );
@@ -683,15 +683,15 @@ test('configures push reminders, registers device, and evaluates smart pre-coach
   );
   expect(breakfastOnTrack.status).toBe('skipped_on_track');
 
-  // Lunch check (5:00 PM, 30 min before 5:30 PM Dinner Coach): lunch missing + water (1000 ml < 1875 ml target)
+  // Lunch check (5:00 PM, 1 hr before 6:00 PM Dinner Coach): lunch missing + water (1000 ml < 1875 ml target)
   const lunchDue = JSON.parse(
     runScript('scripts/send-reminder.ts', ['--slot', 'lunch', '--dry-run'])
   );
   expect(lunchDue.status).toBe('dry_run');
   expect(lunchDue.reasons).toEqual(['meal', 'water']);
-  expect(lunchDue.notification.body).toContain('5:30 PM');
+  expect(lunchDue.notification.body).toContain('6:00 PM');
 
-  // Evening dinner check (8:30 PM): evening wrap-up does not reference stale 9:00 PM coach
+  // Evening dinner check (8:00 PM): evening wrap-up does not reference stale 9:00 PM coach
   const dinnerDue = JSON.parse(
     runScript('scripts/send-reminder.ts', ['--slot', 'dinner', '--dry-run'])
   );
@@ -842,7 +842,7 @@ test('syncs Fitbit Air activity, sleep, resting HR, and HRV into Calories, Trend
   );
 });
 
-test('shows pre-meal coach schedule (7:30 AM, 12:00 PM, 5:30 PM), switches meal previews, and reports loggedSlots', async ({
+test('shows pre-meal coach schedule (7:00 AM, 12:00 PM, 6:00 PM), switches meal previews, and reports loggedSlots', async ({
   page,
 }) => {
   await page.goto('/');
@@ -851,7 +851,7 @@ test('shows pre-meal coach schedule (7:30 AM, 12:00 PM, 5:30 PM), switches meal 
 
   // Confirm updated pre-meal schedule header
   await expect(page.getByTestId('coach-schedule')).toHaveText(
-    '7:30 AM · 12:00 PM · 5:30 PM'
+    '7:00 AM · 12:00 PM · 6:00 PM'
   );
   await expect(page.getByTestId('coach-upcoming-label')).toBeVisible();
 

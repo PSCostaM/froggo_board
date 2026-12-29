@@ -302,7 +302,7 @@ export function RemindersModal({
           />
           <ToggleRow
             label="Log Food Reminders"
-            description="Before Meal Coach & evening check (11:30 AM, 5:00 PM, 8:30 PM)"
+            description="Before Meal Coach & evening check (11:00 AM, 5:00 PM, 8:00 PM)"
             checked={settings.mealReminders}
             disabled={savingToggle || !settings.enabled}
             testId="toggle-meal-reminders"

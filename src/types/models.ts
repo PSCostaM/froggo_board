@@ -135,7 +135,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: false,
   mealReminders: true,
   waterReminders: true,
-  leadMinutesBeforeCoach: 30,
+  leadMinutesBeforeCoach: 60,
   updatedAt: new Date(0).toISOString(),
 };
 

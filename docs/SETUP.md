@@ -152,14 +152,14 @@ The `scripts/` CLI tools use `firebase-admin` to log meals, coach notes, and exp
    - Re-run setup with `--vapid-key <public-key>` and deploy (`pnpm app:deploy`).
    - Open Froggo Board (from your iPhone Home Screen on iOS), tap the **Bell** icon in the top bar, and tap **Enable Push on This Device**.
 7. In Antigravity (or your preferred scheduler), configure recurring jobs:
-   - **Daily 6:30 AM Gmail scan**: read bank/receipt emails and call `scripts/log-expense.ts --message-id <gmail-id> ...` (automatically deduplicates by message ID).
-   - **Pre-Meal Coach (7:30 AM, 12:00 PM, 5:30 PM)**: read `scripts/daily-summary.ts` and save a tailored upcoming-meal suggestion (breakfast, lunch, or dinner) with `scripts/log-meal.ts --coach-note "..."`.
-   - **Fitbit Air Health Sync (7:15 AM, 11:15 AM, 5:15 PM)**: run `scripts/sync-health.ts --days 3` before Meal Coach runs.
-   - **Meal & Hydration Reminders (9:00 AM, 11:30 AM, 3:00 PM, 5:00 PM, 8:30 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.
+   - **Daily 6:00 AM Gmail scan**: read bank/receipt emails and call `scripts/log-expense.ts --message-id <gmail-id> ...` (automatically deduplicates by message ID).
+   - **Pre-Meal Coach (7:00 AM, 12:00 PM, 6:00 PM)**: read `scripts/daily-summary.ts` and save a tailored upcoming-meal suggestion (breakfast, lunch, or dinner) with `scripts/log-meal.ts --coach-note "..."`.
+   - **Fitbit Air Health Sync (6:00 AM, 11:00 AM, 5:00 PM)**: run `scripts/sync-health.ts --days 3` before Meal Coach runs.
+   - **Meal & Hydration Reminders (9:00 AM, 11:00 AM, 3:00 PM, 5:00 PM, 8:00 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.
 
 ### Running Automations in the Cloud (Antigravity Cloud Automations / Remote Agents)
 
-To run all 6 automations in the cloud without keeping your laptop awake, attach your repository to a cloud project in Antigravity Web and configure these environment variables (**Settings → Environment** or **Project Settings → Environment**):
+To run all automations in the cloud without keeping your laptop awake, attach your repository to a cloud project in Antigravity Web, allowlist these outbound API domains under **Settings → Agent → Permissions → Network Permissions → Read URLs** (`firestore.googleapis.com`, `oauth2.googleapis.com`, `health.googleapis.com`, `fcm.googleapis.com`, `registry.npmjs.org`), and configure these environment variables (**Settings → Environment** or **Project Settings → Environment**):
 
 | Variable | Value |
 | --- | --- |

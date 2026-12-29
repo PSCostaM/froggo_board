@@ -36,7 +36,7 @@ const SLOT_CONFIGS: Record<ReminderSlot, SlotConfig> = {
     id: 'lunch',
     mealSlot: 'lunch',
     mealLabel: 'lunch',
-    coachTime: '5:30 PM',
+    coachTime: '6:00 PM',
     waterPaceRatio: 0.75,
   },
   dinner: {
@@ -129,7 +129,7 @@ async function main() {
     enabled: false,
     mealReminders: true,
     waterReminders: true,
-    leadMinutesBeforeCoach: 30,
+    leadMinutesBeforeCoach: 60,
     ...(notifSnap.exists ? notifSnap.data() : {}),
   };
 

@@ -1,6 +1,6 @@
 import type { MealSlot, UserProfile } from '../types/models';
 
-export const MEAL_COACH_SCHEDULE_LABEL = '7:30 AM · 12:00 PM · 5:30 PM';
+export const MEAL_COACH_SCHEDULE_LABEL = '7:00 AM · 12:00 PM · 6:00 PM';
 
 export interface MacroTotals {
   calories: number;
