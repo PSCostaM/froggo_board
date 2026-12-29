@@ -1,6 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { parseArgs } from './firebase-admin.ts';
+import {
+  getConfiguredTimeZone,
+  isValidTimeZone,
+  parseArgs,
+  parseServiceAccountEnv,
+} from './firebase-admin.ts';
+import {
+  loadGoogleHealthClientConfigFromEnv,
+  loadGoogleHealthTokenFromEnv,
+} from './google-health-auth.ts';
 import {
   DEMO_OWNER_EMAIL,
   extractRulesOwnerEmail,
@@ -36,6 +45,7 @@ Verify local runtimes, templates, security rules, and Firebase deployment config
 Options:
   --local        Check local emulator and E2E prerequisites only
   --prod         Fail if production deployment config is incomplete or mismatched
+  --cloud        Validate cloud automation env vars (Firebase Admin, Google Health, TZ)
   --check-auth   Also verify live Firebase CLI authentication via projects:list
   --json         Print JSON output
   --help         Show this message`);
@@ -54,7 +64,7 @@ function commandVersion(cmd: string, cmdArgs: string[]): string | null {
 }
 
 export function runDoctorChecks(options: {
-  mode: 'all' | 'local' | 'prod';
+  mode: 'all' | 'local' | 'prod' | 'cloud';
   checkAuth?: boolean;
 }): CheckResult[] {
   const { mode, checkAuth = false } = options;
@@ -78,6 +88,122 @@ export function runDoctorChecks(options: {
     status: pnpmVer ? 'PASS' : 'FAIL',
     detail: pnpmVer ? `v${pnpmVer}` : 'pnpm not found in PATH',
   });
+
+  if (mode === 'cloud') {
+    // 3. Timezone
+    const tz = getConfiguredTimeZone();
+    if (!tz) {
+      checks.push({
+        name: 'Cloud timezone (TZ / FROGGO_TIMEZONE)',
+        status: 'WARN',
+        detail:
+          'not set (container defaults to UTC; set TZ or FROGGO_TIMEZONE to your IANA timezone)',
+      });
+    } else if (!isValidTimeZone(tz)) {
+      checks.push({
+        name: 'Cloud timezone (TZ / FROGGO_TIMEZONE)',
+        status: 'FAIL',
+        detail: `invalid IANA timezone "${tz}"`,
+      });
+    } else {
+      checks.push({
+        name: 'Cloud timezone (TZ / FROGGO_TIMEZONE)',
+        status: 'PASS',
+        detail: tz,
+      });
+    }
+
+    // 4. Firebase Admin credential
+    if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) {
+      try {
+        const sa = parseServiceAccountEnv(
+          process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        );
+        const projectId = process.env.FIREBASE_PROJECT_ID || sa.project_id;
+        checks.push({
+          name: 'Firebase Admin env credential',
+          status: projectId ? 'PASS' : 'FAIL',
+          detail: projectId
+            ? `FIREBASE_SERVICE_ACCOUNT_JSON valid (${projectId}, ${sa.client_email})`
+            : 'FIREBASE_SERVICE_ACCOUNT_JSON is missing project_id and FIREBASE_PROJECT_ID is unset',
+        });
+      } catch (err) {
+        checks.push({
+          name: 'Firebase Admin env credential',
+          status: 'FAIL',
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
+      const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS.trim();
+      checks.push({
+        name: 'Firebase Admin env credential',
+        status: existsSync(credPath) ? 'PASS' : 'FAIL',
+        detail: existsSync(credPath)
+          ? `GOOGLE_APPLICATION_CREDENTIALS file found (${credPath})`
+          : `GOOGLE_APPLICATION_CREDENTIALS file not found (${credPath})`,
+      });
+    } else {
+      checks.push({
+        name: 'Firebase Admin env credential',
+        status: 'FAIL',
+        detail:
+          'set FIREBASE_SERVICE_ACCOUNT_JSON (raw or base64 JSON) in your cloud environment',
+      });
+    }
+
+    // 5. Google Health OAuth client
+    try {
+      const clientConfig = loadGoogleHealthClientConfigFromEnv();
+      if (!clientConfig) {
+        checks.push({
+          name: 'Google Health OAuth client',
+          status: 'FAIL',
+          detail:
+            'set GOOGLE_HEALTH_OAUTH_CLIENT_JSON (or GOOGLE_HEALTH_CLIENT_ID + GOOGLE_HEALTH_CLIENT_SECRET) in your cloud environment',
+        });
+      } else {
+        checks.push({
+          name: 'Google Health OAuth client',
+          status: 'PASS',
+          detail: 'configured via environment',
+        });
+      }
+    } catch (err) {
+      checks.push({
+        name: 'Google Health OAuth client',
+        status: 'FAIL',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // 6. Google Health refresh token
+    try {
+      const tokenStore = loadGoogleHealthTokenFromEnv();
+      if (!tokenStore) {
+        checks.push({
+          name: 'Google Health refresh token',
+          status: 'FAIL',
+          detail:
+            'set GOOGLE_HEALTH_REFRESH_TOKEN (or GOOGLE_HEALTH_TOKEN_JSON) in your cloud environment',
+        });
+      } else {
+        checks.push({
+          name: 'Google Health refresh token',
+          status: 'PASS',
+          detail: 'configured via environment',
+        });
+      }
+    } catch (err) {
+      checks.push({
+        name: 'Google Health refresh token',
+        status: 'FAIL',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    return checks;
+  }
 
   // 3. Firebase CLI
   const fbVer = commandVersion('firebase', ['--version']);
@@ -257,11 +383,13 @@ function main() {
     return;
   }
 
-  const mode: 'all' | 'local' | 'prod' = args.prod
-    ? 'prod'
-    : args.local
-      ? 'local'
-      : 'all';
+  const mode: 'all' | 'local' | 'prod' | 'cloud' = args.cloud
+    ? 'cloud'
+    : args.prod
+      ? 'prod'
+      : args.local
+        ? 'local'
+        : 'all';
   const checks = runDoctorChecks({
     mode,
     checkAuth: Boolean(args['check-auth']),

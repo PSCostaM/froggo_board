@@ -156,3 +156,22 @@ The `scripts/` CLI tools use `firebase-admin` to log meals, coach notes, and exp
    - **Pre-Meal Coach (7:30 AM, 12:00 PM, 5:30 PM)**: read `scripts/daily-summary.ts` and save a tailored upcoming-meal suggestion (breakfast, lunch, or dinner) with `scripts/log-meal.ts --coach-note "..."`.
    - **Fitbit Air Health Sync (7:15 AM, 11:15 AM, 5:15 PM)**: run `scripts/sync-health.ts --days 3` before Meal Coach runs.
    - **Meal & Hydration Reminders (9:00 AM, 11:30 AM, 3:00 PM, 5:00 PM, 8:30 PM)**: run `scripts/send-reminder.ts --slot auto` to send smart FCM push reminders only when meals or water intake are behind pace.
+
+### Running Automations in the Cloud (Antigravity Cloud Automations / Remote Agents)
+
+To run all 6 automations in the cloud without keeping your laptop awake, attach your repository to a cloud project in Antigravity Web and configure these environment variables (**Settings → Environment** or **Project Settings → Environment**):
+
+| Variable | Value |
+| --- | --- |
+| `TZ` (or `FROGGO_TIMEZONE`) | Your IANA timezone (for example, `America/Lima` or `America/New_York`) |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Single-line base64 (or raw JSON) of your Firebase Admin service account key (`project_id` is read automatically) |
+| `GOOGLE_HEALTH_OAUTH_CLIENT_JSON` | Single-line base64 (or raw JSON) of your Desktop OAuth client JSON (or set `GOOGLE_HEALTH_CLIENT_ID` + `GOOGLE_HEALTH_CLIENT_SECRET`) |
+| `GOOGLE_HEALTH_REFRESH_TOKEN` | Refresh token from `~/.config/froggo-board/google-health-token.json` (or `GOOGLE_HEALTH_TOKEN_JSON`) |
+
+Verify your cloud environment variables inside a remote session without printing any secrets:
+
+```bash
+pnpm app:doctor --cloud
+```
+
+> If your Google Health OAuth consent screen is in **Testing** mode, refresh tokens expire every 7 days. Re-run `pnpm exec tsx scripts/google-health-auth.ts` locally and update `GOOGLE_HEALTH_REFRESH_TOKEN` in your cloud environment settings (or publish the OAuth app in Google Cloud Console).

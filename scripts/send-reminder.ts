@@ -2,6 +2,7 @@ import {
   getAdminDb,
   getAdminMessaging,
   getLocalDateKey,
+  getLocalDateParts,
   parseArgs,
 } from './firebase-admin.ts';
 
@@ -67,7 +68,8 @@ Options:
 }
 
 function inferSlotFromLocalTime(now: Date = new Date()): ReminderSlot {
-  const minutes = now.getHours() * 60 + now.getMinutes();
+  const { hour, minute } = getLocalDateParts(now);
+  const minutes = hour * 60 + minute;
   if (minutes < 10 * 60 + 30) return 'morning';
   if (minutes < 13 * 60 + 30) return 'breakfast';
   if (minutes < 16 * 60 + 15) return 'afternoon';

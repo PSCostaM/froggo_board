@@ -1,4 +1,9 @@
-import { getAdminDb, getLocalDateKey, parseArgs } from './firebase-admin.ts';
+import {
+  getAdminDb,
+  getLocalDateKey,
+  getLocalTimeHHMM,
+  parseArgs,
+} from './firebase-admin.ts';
 
 function printHelp() {
   console.log(`Usage: pnpm exec tsx scripts/daily-summary.ts [--date YYYY-MM-DD]
@@ -82,10 +87,7 @@ async function main() {
       }
     | undefined;
 
-  const now = new Date();
-  const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(
-    now.getMinutes()
-  ).padStart(2, '0')}`;
+  const localTime = getLocalTimeHHMM();
   const loggedSlots = Array.from(
     new Set(meals.map((m) => m.slot).filter(Boolean))
   );

@@ -16,13 +16,22 @@ async function clearFirestoreEmulator() {
   }
 }
 
-function runScript(scriptPath: string, args: string[]): string {
+function runScript(
+  scriptPath: string,
+  args: string[],
+  extraEnv: Record<string, string | undefined> = {}
+): string {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    FIRESTORE_EMULATOR_HOST: FIRESTORE_EMULATOR,
+    FIREBASE_PROJECT_ID: PROJECT_ID,
+    ...extraEnv,
+  };
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (value === undefined) delete env[key];
+  }
   return execFileSync('./node_modules/.bin/tsx', [scriptPath, ...args], {
-    env: {
-      ...process.env,
-      FIRESTORE_EMULATOR_HOST: FIRESTORE_EMULATOR,
-      FIREBASE_PROJECT_ID: PROJECT_ID,
-    },
+    env,
     encoding: 'utf-8',
   }).trim();
 }
@@ -887,4 +896,103 @@ test('shows pre-meal coach schedule (7:30 AM, 12:00 PM, 5:30 PM), switches meal 
   expect(summary.meals).toHaveLength(1);
   expect(summary.meals[0].slot).toBe('dinner');
   expect(summary.localTime).toMatch(/^\d{2}:\d{2}$/);
+});
+
+test('supports FROGGO_TIMEZONE on UTC hosts and validates cloud automation env vars', async () => {
+  // Run daily-summary on a simulated UTC cloud container targeting two distant timezones
+  const limaSummary = JSON.parse(
+    runScript('scripts/daily-summary.ts', [], {
+      TZ: 'UTC',
+      FROGGO_TIMEZONE: 'America/Lima',
+    })
+  );
+  const tokyoSummary = JSON.parse(
+    runScript('scripts/daily-summary.ts', [], {
+      TZ: 'UTC',
+      FROGGO_TIMEZONE: 'Asia/Tokyo',
+    })
+  );
+
+  expect(limaSummary.localTime).toMatch(/^\d{2}:\d{2}$/);
+  expect(tokyoSummary.localTime).toMatch(/^\d{2}:\d{2}$/);
+  // Lima (UTC-5) and Tokyo (UTC+9) are 14 hours apart, so localTime must differ
+  expect(limaSummary.localTime).not.toBe(tokyoSummary.localTime);
+
+  const expectedLimaDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  expect(limaSummary.date).toBe(expectedLimaDate);
+
+  // Verify sync-health civil date shifting has no UTC-vs-Lima off-by-one error
+  const syncDryRun = JSON.parse(
+    runScript(
+      'scripts/sync-health.ts',
+      [
+        '--days',
+        '3',
+        '--date',
+        '2026-03-01',
+        '--dry-run',
+        '--fixture-json',
+        JSON.stringify([{ date: '2026-03-01', steps: 5000 }]),
+      ],
+      {
+        TZ: 'UTC',
+        FROGGO_TIMEZONE: 'America/Lima',
+      }
+    )
+  );
+  expect(syncDryRun.range).toEqual({
+    startDate: '2026-02-27',
+    endDate: '2026-03-01',
+  });
+
+  // Verify send-reminder uses FROGGO_TIMEZONE date even when host TZ is UTC
+  const reminderOut = JSON.parse(
+    runScript('scripts/send-reminder.ts', ['--slot', 'auto', '--dry-run'], {
+      TZ: 'UTC',
+      FROGGO_TIMEZONE: 'America/Lima',
+    })
+  );
+  expect(reminderOut.date).toBe(expectedLimaDate);
+
+  // Verify doctor --cloud validates base64-encoded service account, OAuth client, refresh token, and timezone
+  const fakeSaB64 = Buffer.from(
+    JSON.stringify({
+      project_id: 'cloud-test-project',
+      client_email: 'bot@cloud-test-project.iam.gserviceaccount.com',
+      private_key:
+        '-----BEGIN PRIVATE KEY-----\nFAKE\n-----END PRIVATE KEY-----\n',
+    }),
+    'utf-8'
+  ).toString('base64');
+  const fakeOauthB64 = Buffer.from(
+    JSON.stringify({
+      installed: {
+        client_id: '12345.apps.googleusercontent.com',
+        client_secret: 'fake-secret',
+      },
+    }),
+    'utf-8'
+  ).toString('base64');
+
+  const cloudDoctor = JSON.parse(
+    runScript('scripts/doctor.ts', ['--cloud', '--json'], {
+      FIRESTORE_EMULATOR_HOST: undefined,
+      FIREBASE_PROJECT_ID: undefined,
+      TZ: 'America/Lima',
+      FROGGO_TIMEZONE: undefined,
+      FIREBASE_SERVICE_ACCOUNT_JSON: fakeSaB64,
+      GOOGLE_HEALTH_OAUTH_CLIENT_JSON: fakeOauthB64,
+      GOOGLE_HEALTH_REFRESH_TOKEN: '1//0g-fake-refresh-token',
+    })
+  );
+  expect(cloudDoctor.ok).toBe(true);
+  expect(cloudDoctor.mode).toBe('cloud');
+  expect(
+    cloudDoctor.checks.every((c: { status: string }) => c.status === 'PASS')
+  ).toBe(true);
 });

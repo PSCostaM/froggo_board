@@ -10,7 +10,7 @@ import {
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { parseArgs } from './firebase-admin.ts';
+import { decodeJsonEnv, parseArgs } from './firebase-admin.ts';
 
 export const GOOGLE_HEALTH_CONFIG_DIR = join(
   homedir(),
@@ -45,9 +45,62 @@ export interface GoogleOAuthTokenStore {
   token_type?: string;
 }
 
+function extractOAuthClientConfig(
+  raw: {
+    installed?: { client_id?: string; client_secret?: string };
+    web?: { client_id?: string; client_secret?: string };
+    client_id?: string;
+    client_secret?: string;
+  },
+  sourceLabel: string
+): GoogleOAuthClientConfig {
+  const source = raw.installed || raw.web || raw;
+  const clientId = source.client_id?.trim() || '';
+  const clientSecret = source.client_secret?.trim() || '';
+
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      `Invalid Google Health OAuth client config (${sourceLabel}): expected client_id and client_secret.`
+    );
+  }
+
+  return { clientId, clientSecret };
+}
+
+export function loadGoogleHealthClientConfigFromEnv(): GoogleOAuthClientConfig | null {
+  const envClientId = process.env.GOOGLE_HEALTH_CLIENT_ID?.trim();
+  const envClientSecret = process.env.GOOGLE_HEALTH_CLIENT_SECRET?.trim();
+  if (envClientId && envClientSecret) {
+    return { clientId: envClientId, clientSecret: envClientSecret };
+  }
+
+  if (process.env.GOOGLE_HEALTH_OAUTH_CLIENT_JSON?.trim()) {
+    const parsed = decodeJsonEnv(
+      process.env.GOOGLE_HEALTH_OAUTH_CLIENT_JSON,
+      'GOOGLE_HEALTH_OAUTH_CLIENT_JSON'
+    ) as {
+      installed?: { client_id?: string; client_secret?: string };
+      web?: { client_id?: string; client_secret?: string };
+      client_id?: string;
+      client_secret?: string;
+    };
+    return extractOAuthClientConfig(
+      parsed,
+      'GOOGLE_HEALTH_OAUTH_CLIENT_JSON'
+    );
+  }
+
+  return null;
+}
+
 export function loadGoogleHealthClientConfig(
   customPath?: string
 ): GoogleOAuthClientConfig {
+  if (!customPath) {
+    const fromEnv = loadGoogleHealthClientConfigFromEnv();
+    if (fromEnv) return fromEnv;
+  }
+
   const filePath =
     customPath ||
     process.env.GOOGLE_HEALTH_OAUTH_CLIENT ||
@@ -55,7 +108,7 @@ export function loadGoogleHealthClientConfig(
 
   if (!existsSync(filePath)) {
     throw new Error(
-      `Missing Google Health OAuth client JSON at ${filePath}. Download a Desktop OAuth 2.0 Client JSON from Google Cloud Console and save it there (chmod 600).`
+      `Missing Google Health OAuth client config. Set GOOGLE_HEALTH_OAUTH_CLIENT_JSON (or GOOGLE_HEALTH_CLIENT_ID + GOOGLE_HEALTH_CLIENT_SECRET), or save your Desktop OAuth JSON at ${filePath} (chmod 600).`
     );
   }
 
@@ -66,17 +119,46 @@ export function loadGoogleHealthClientConfig(
     client_secret?: string;
   };
 
-  const source = raw.installed || raw.web || raw;
-  const clientId = source.client_id?.trim() || '';
-  const clientSecret = source.client_secret?.trim() || '';
+  return extractOAuthClientConfig(raw, filePath);
+}
 
-  if (!clientId || !clientSecret) {
-    throw new Error(
-      `Invalid Google Health OAuth client JSON at ${filePath}: expected client_id and client_secret.`
-    );
+export function loadGoogleHealthTokenFromEnv(): GoogleOAuthTokenStore | null {
+  const refreshToken = process.env.GOOGLE_HEALTH_REFRESH_TOKEN?.trim();
+  if (refreshToken) {
+    return {
+      access_token: '',
+      refresh_token: refreshToken,
+      expires_at: 0,
+    };
   }
 
-  return { clientId, clientSecret };
+  if (process.env.GOOGLE_HEALTH_TOKEN_JSON?.trim()) {
+    const parsed = decodeJsonEnv(
+      process.env.GOOGLE_HEALTH_TOKEN_JSON,
+      'GOOGLE_HEALTH_TOKEN_JSON'
+    ) as Partial<GoogleOAuthTokenStore>;
+    const token: GoogleOAuthTokenStore = {
+      access_token:
+        typeof parsed.access_token === 'string' ? parsed.access_token : '',
+      refresh_token:
+        typeof parsed.refresh_token === 'string'
+          ? parsed.refresh_token.trim()
+          : undefined,
+      expires_at:
+        typeof parsed.expires_at === 'number' ? parsed.expires_at : 0,
+      scope: typeof parsed.scope === 'string' ? parsed.scope : undefined,
+      token_type:
+        typeof parsed.token_type === 'string' ? parsed.token_type : undefined,
+    };
+    if (!token.refresh_token && !token.access_token) {
+      throw new Error(
+        'GOOGLE_HEALTH_TOKEN_JSON is missing refresh_token and access_token.'
+      );
+    }
+    return token;
+  }
+
+  return null;
 }
 
 export function saveGoogleHealthTokenStore(
@@ -99,20 +181,28 @@ export async function getValidGoogleHealthAccessToken(options?: {
   credentialsPath?: string;
   tokenPath?: string;
 }): Promise<string> {
+  const envStore = !options?.tokenPath
+    ? loadGoogleHealthTokenFromEnv()
+    : null;
+  const persistToDisk = !envStore;
   const tokenPath =
     options?.tokenPath ||
     process.env.GOOGLE_HEALTH_TOKEN_PATH ||
     DEFAULT_OAUTH_TOKEN_PATH;
 
-  if (!existsSync(tokenPath)) {
-    throw new Error(
-      `Google Health is not authorized yet (missing ${tokenPath}). Run \`pnpm exec tsx scripts/google-health-auth.ts\` first.`
-    );
+  let stored: GoogleOAuthTokenStore;
+  if (envStore) {
+    stored = envStore;
+  } else {
+    if (!existsSync(tokenPath)) {
+      throw new Error(
+        `Google Health is not authorized yet (missing ${tokenPath} and GOOGLE_HEALTH_REFRESH_TOKEN). Run \`pnpm exec tsx scripts/google-health-auth.ts\` first or configure cloud env vars.`
+      );
+    }
+    stored = JSON.parse(
+      readFileSync(tokenPath, 'utf-8')
+    ) as GoogleOAuthTokenStore;
   }
-
-  const stored = JSON.parse(
-    readFileSync(tokenPath, 'utf-8')
-  ) as GoogleOAuthTokenStore;
 
   const now = Date.now();
   if (stored.access_token && stored.expires_at > now + 60_000) {
@@ -154,7 +244,7 @@ export async function getValidGoogleHealthAccessToken(options?: {
   if (!res.ok || !payload.access_token) {
     if (payload.error === 'invalid_grant') {
       throw new Error(
-        'Google Health refresh token expired or was revoked (Testing mode tokens expire every 7 days). Run `pnpm exec tsx scripts/google-health-auth.ts` to re-authorize.'
+        'Google Health refresh token expired or was revoked (Testing mode tokens expire every 7 days). Run `pnpm exec tsx scripts/google-health-auth.ts` locally and update GOOGLE_HEALTH_REFRESH_TOKEN if running in the cloud.'
       );
     }
     throw new Error(
@@ -170,7 +260,9 @@ export async function getValidGoogleHealthAccessToken(options?: {
     token_type: payload.token_type || stored.token_type || 'Bearer',
   };
 
-  saveGoogleHealthTokenStore(nextStore, tokenPath);
+  if (persistToDisk) {
+    saveGoogleHealthTokenStore(nextStore, tokenPath);
+  }
   return nextStore.access_token;
 }
 
@@ -194,7 +286,12 @@ Options:
   --token-out <path>    Where to save the local OAuth token JSON
                         (default: ${DEFAULT_OAUTH_TOKEN_PATH})
   --no-open             Print the authorization URL without opening a browser
-  --help                Show this message`);
+  --help                Show this message
+
+Cloud / headless env vars (read automatically by scripts/sync-health.ts):
+  GOOGLE_HEALTH_OAUTH_CLIENT_JSON   Raw or base64 Desktop OAuth client JSON
+  GOOGLE_HEALTH_CLIENT_ID / SECRET  Alternative to GOOGLE_HEALTH_OAUTH_CLIENT_JSON
+  GOOGLE_HEALTH_REFRESH_TOKEN       Refresh token string (or GOOGLE_HEALTH_TOKEN_JSON)`);
 }
 
 async function runInteractiveAuth() {

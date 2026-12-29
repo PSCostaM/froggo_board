@@ -68,8 +68,11 @@ function parseDateParts(dateKey: string): {
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
   const { year, month, day } = parseDateParts(dateKey);
-  const dt = new Date(year, month - 1, day + deltaDays);
-  return getLocalDateKey(dt);
+  const dt = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  const y = String(dt.getUTCFullYear()).padStart(4, '0');
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function formatCivilDate(d?: {
