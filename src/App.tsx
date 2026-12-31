@@ -33,21 +33,28 @@ import {
   deleteExpense,
   deleteFavoriteFood,
   deleteMeal,
+  deletePendingPenalty,
   deletePushDevice,
+  fetchOlderStreakHits,
+  fetchRecentNutrition,
   saveNotificationSettings,
   saveProfile,
   setDayWater,
+  settlePenalty,
   subscribeDateRangeExpenses,
   subscribeDaySummary,
   subscribeFavorites,
   subscribeMonthExpenses,
+  subscribeMonthPenalties,
   subscribeNotificationSettings,
   subscribeProfile,
   subscribePushDevices,
   subscribeRecentNutrition,
   subscribeTodayMeals,
+  upsertPendingPenalty,
   upsertPushDevice,
 } from './lib/repository';
+import { computeGoalStreak, computeMonthlyPenaltySummary } from './lib/commitment';
 import type { DailyNutritionSnapshot } from './lib/trends';
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -57,6 +64,7 @@ import {
   type FavoriteFood,
   type MealEntry,
   type NotificationSettings,
+  type PenaltyEntry,
   type PushDevice,
   type UserProfile,
 } from './types/models';
@@ -85,8 +93,13 @@ export function App() {
     () => getRecentDateKeys(7, todayKey),
     [todayKey]
   );
+  const pastDateKeys = useMemo(
+    () => recentDateKeys.slice(0, -1),
+    [recentDateKeys]
+  );
 
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [notificationSettings, setNotificationSettings] =
     useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [pushDevices, setPushDevices] = useState<PushDevice[]>([]);
@@ -96,11 +109,15 @@ export function App() {
     updatedAt: new Date(0).toISOString(),
   });
   const [meals, setMeals] = useState<MealEntry[]>([]);
+  const [mealsLoaded, setMealsLoaded] = useState(false);
   const [favorites, setFavorites] = useState<FavoriteFood[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
-  const [recentNutrition, setRecentNutrition] = useState<
+  const [monthPenalties, setMonthPenalties] = useState<PenaltyEntry[]>([]);
+  const [penaltiesLoaded, setPenaltiesLoaded] = useState(false);
+  const [pastNutrition, setPastNutrition] = useState<
     Record<string, DailyNutritionSnapshot>
   >({});
+  const [olderStreakHits, setOlderStreakHits] = useState(0);
   const [recentExpenses, setRecentExpenses] = useState<ExpenseEntry[]>([]);
 
   useEffect(() => {
@@ -123,29 +140,71 @@ export function App() {
     user.email?.toLowerCase() === OWNER_EMAIL.toLowerCase();
 
   useEffect(() => {
-    if (!isAuthorizedOwner) return;
+    if (!isAuthorizedOwner) {
+      setProfileLoaded(false);
+      setMealsLoaded(false);
+      setPenaltiesLoaded(false);
+      return;
+    }
     setSyncError(null);
+    setProfileLoaded(false);
+    setMealsLoaded(false);
+    setPenaltiesLoaded(false);
 
     const handleErr = (err: Error) => {
       setSyncError(err.message);
     };
 
-    const unsubProfile = subscribeProfile(setProfile, handleErr);
+    const unsubProfile = subscribeProfile((next) => {
+      setProfile(next);
+      setProfileLoaded(true);
+    }, handleErr);
     const unsubNotifications = subscribeNotificationSettings(
       setNotificationSettings,
       handleErr
     );
     const unsubPushDevices = subscribePushDevices(setPushDevices, handleErr);
     const unsubDay = subscribeDaySummary(todayKey, setSummary, handleErr);
-    const unsubMeals = subscribeTodayMeals(todayKey, setMeals, handleErr);
+    const unsubMeals = subscribeTodayMeals(
+      todayKey,
+      (next) => {
+        setMeals(next);
+        setMealsLoaded(true);
+      },
+      handleErr
+    );
     const unsubFavorites = subscribeFavorites(setFavorites, handleErr);
     const unsubExpenses = subscribeMonthExpenses(
       monthKey,
       setExpenses,
       handleErr
     );
+    const unsubPenalties = subscribeMonthPenalties(
+      monthKey,
+      (next) => {
+        setMonthPenalties(next);
+        setPenaltiesLoaded(true);
+      },
+      handleErr
+    );
+
+    let cancelled = false;
+    fetchRecentNutrition(pastDateKeys)
+      .then((snapshots) => {
+        if (!cancelled) setPastNutrition(snapshots);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          handleErr(
+            err instanceof Error
+              ? err
+              : new Error('Failed to load recent streak history.')
+          );
+        }
+      });
 
     return () => {
+      cancelled = true;
       unsubProfile();
       unsubNotifications();
       unsubPushDevices();
@@ -153,8 +212,134 @@ export function App() {
       unsubMeals();
       unsubFavorites();
       unsubExpenses();
+      unsubPenalties();
     };
-  }, [isAuthorizedOwner, todayKey, monthKey]);
+  }, [isAuthorizedOwner, todayKey, monthKey, pastDateKeys]);
+
+  const recentNutrition = useMemo<Record<string, DailyNutritionSnapshot>>(
+    () => ({
+      ...pastNutrition,
+      [todayKey]: {
+        dateKey: todayKey,
+        waterMl: summary.waterMl,
+        meals,
+        health: summary.health,
+      },
+    }),
+    [pastNutrition, todayKey, summary.waterMl, summary.health, meals]
+  );
+
+  const streakSummary = useMemo(
+    () =>
+      computeGoalStreak(
+        recentDateKeys,
+        todayKey,
+        recentNutrition,
+        profile,
+        olderStreakHits
+      ),
+    [recentDateKeys, todayKey, recentNutrition, profile, olderStreakHits]
+  );
+
+  useEffect(() => {
+    if (!isAuthorizedOwner || !streakSummary.allPastDaysHit) {
+      setOlderStreakHits(0);
+      return;
+    }
+    const oldestWindowKey = recentDateKeys[0];
+    if (!oldestWindowKey) return;
+
+    let cancelled = false;
+    fetchOlderStreakHits(oldestWindowKey, profile)
+      .then((count) => {
+        if (!cancelled) setOlderStreakHits(count);
+      })
+      .catch(() => {
+        if (!cancelled) setOlderStreakHits(0);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAuthorizedOwner,
+    streakSummary.allPastDaysHit,
+    recentDateKeys,
+    profile.caloriesGoal,
+    profile.waterGoalMl,
+  ]);
+
+  const todayCalories = useMemo(
+    () => meals.reduce((sum, meal) => sum + meal.calories, 0),
+    [meals]
+  );
+
+  const todayPenalty = useMemo(
+    () => monthPenalties.find((p) => p.date === todayKey),
+    [monthPenalties, todayKey]
+  );
+
+  const penaltySummary = useMemo(
+    () => computeMonthlyPenaltySummary(monthPenalties, profile.monthlyBudgetPen),
+    [monthPenalties, profile.monthlyBudgetPen]
+  );
+
+  useEffect(() => {
+    if (
+      !isAuthorizedOwner ||
+      !profileLoaded ||
+      !mealsLoaded ||
+      !penaltiesLoaded
+    ) {
+      return;
+    }
+
+    if (todayPenalty?.status === 'settled') return;
+
+    const overCalories = todayCalories - profile.caloriesGoal;
+    if (overCalories > 0 && profile.penaltyAmountPen > 0) {
+      const needsWrite =
+        !todayPenalty ||
+        todayPenalty.overCalories !== overCalories ||
+        todayPenalty.caloriesConsumed !== todayCalories ||
+        todayPenalty.caloriesGoal !== profile.caloriesGoal ||
+        todayPenalty.amount !== profile.penaltyAmountPen ||
+        todayPenalty.destination !== profile.penaltyDestination;
+
+      if (needsWrite) {
+        upsertPendingPenalty({
+          date: todayKey,
+          amount: profile.penaltyAmountPen,
+          destination: profile.penaltyDestination,
+          overCalories,
+          caloriesConsumed: todayCalories,
+          caloriesGoal: profile.caloriesGoal,
+          existingCreatedAt: todayPenalty?.createdAt,
+        }).catch((err) => {
+          setSyncError(
+            err instanceof Error ? err.message : 'Failed to sync penalty.'
+          );
+        });
+      }
+    } else if (todayPenalty && todayPenalty.status === 'pending') {
+      deletePendingPenalty(todayKey).catch((err) => {
+        setSyncError(
+          err instanceof Error ? err.message : 'Failed to clear penalty.'
+        );
+      });
+    }
+  }, [
+    isAuthorizedOwner,
+    profileLoaded,
+    mealsLoaded,
+    penaltiesLoaded,
+    todayKey,
+    todayCalories,
+    profile.caloriesGoal,
+    profile.penaltyAmountPen,
+    profile.penaltyDestination,
+    todayPenalty,
+  ]);
 
   useEffect(() => {
     if (!isAuthorizedOwner || activeTab !== 'trends') return;
@@ -164,9 +349,9 @@ export function App() {
       setSyncError(err.message);
     };
 
-    const unsubNutrition = subscribeRecentNutrition(
-      recentDateKeys,
-      setRecentNutrition,
+    const unsubPastNutrition = subscribeRecentNutrition(
+      pastDateKeys,
+      setPastNutrition,
       handleErr
     );
     const unsubRecentExpenses = subscribeDateRangeExpenses(
@@ -177,10 +362,10 @@ export function App() {
     );
 
     return () => {
-      unsubNutrition();
+      unsubPastNutrition();
       unsubRecentExpenses();
     };
-  }, [isAuthorizedOwner, activeTab, recentDateKeys]);
+  }, [isAuthorizedOwner, activeTab, recentDateKeys, pastDateKeys]);
 
   async function handleSignIn() {
     if (signingIn) return;
@@ -379,11 +564,33 @@ export function App() {
             summary={summary}
             meals={meals}
             favorites={favorites}
+            streak={streakSummary}
+            todayPenalty={todayPenalty}
             onAddMeal={(input) => addMeal(todayKey, input)}
             onDeleteMeal={(id) => deleteMeal(todayKey, id)}
             onAddFavorite={(item) => addFavoriteFood(item)}
             onDeleteFavorite={(id) => deleteFavoriteFood(id)}
             onUpdateWater={(ml) => setDayWater(todayKey, ml)}
+            onSettleTodayPenalty={() =>
+              settlePenalty({
+                date: todayKey,
+                amount: todayPenalty?.amount ?? profile.penaltyAmountPen,
+                destination:
+                  todayPenalty?.destination ?? profile.penaltyDestination,
+                overCalories: Math.max(
+                  1,
+                  todayCalories - profile.caloriesGoal,
+                  todayPenalty?.overCalories ?? 1
+                ),
+                caloriesConsumed: Math.max(
+                  1,
+                  todayCalories,
+                  todayPenalty?.caloriesConsumed ?? 1
+                ),
+                caloriesGoal: profile.caloriesGoal,
+                existingCreatedAt: todayPenalty?.createdAt,
+              })
+            }
           />
         ) : activeTab === 'expenses' ? (
           <ExpensesView
@@ -391,8 +598,20 @@ export function App() {
             todayKey={todayKey}
             profile={profile}
             expenses={expenses}
+            penalties={monthPenalties}
             onAddExpense={(input) => addExpense(input)}
             onDeleteExpense={(id) => deleteExpense(id)}
+            onSettlePenalty={(penalty) =>
+              settlePenalty({
+                date: penalty.date,
+                amount: penalty.amount,
+                destination: penalty.destination,
+                overCalories: penalty.overCalories,
+                caloriesConsumed: penalty.caloriesConsumed,
+                caloriesGoal: penalty.caloriesGoal,
+                existingCreatedAt: penalty.createdAt,
+              })
+            }
           />
         ) : (
           <TrendsView
@@ -403,6 +622,7 @@ export function App() {
             nutritionSnapshots={recentNutrition}
             recentExpenses={recentExpenses}
             monthExpenses={expenses}
+            monthLockedPen={penaltySummary.totalLockedPen}
           />
         )}
       </main>

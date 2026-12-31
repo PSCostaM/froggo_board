@@ -5,10 +5,12 @@ rules_version = '2';
 // ===============================================================
 //
 // Collection: settings (Document ID: profile)
-//   - caloriesGoal, proteinGoalG, carbsGoalG, fatGoalG, waterGoalMl: number
-//   - defaultCurrency: 'PEN' | 'USD'
-//   - monthlyBudgetPen, monthlyBudgetUsd: number
-//   - updatedAt: string (ISO 8601)
+//   - caloriesGoal, proteinGoalG, carbsGoalG, fatGoalG, waterGoalMl: number (required)
+//   - defaultCurrency: 'PEN' | 'USD' (required)
+//   - monthlyBudgetPen, monthlyBudgetUsd: number (required, 0..1000000)
+//   - updatedAt: string (optional, ISO 8601, 1..64 chars)
+//   - penaltyAmountPen: number (optional, 0..10000)
+//   - penaltyDestination: string (optional, 1..80 chars)
 //
 // Collection: settings (Document ID: notifications)
 //   - enabled, mealReminders, waterReminders: bool (required)
@@ -57,6 +59,19 @@ rules_version = '2';
 //   - monthKey: string (YYYY-MM), date: string (YYYY-MM-DD)
 //   - merchant: string (1..120 chars), category: enum, amount: number (0..1000000]
 //   - currency: 'PEN' | 'USD', source: 'manual' | 'gmail-auto'
+//
+// Collection: penalties/{dateKey} (Document ID: YYYY-MM-DD)
+//   - date: string (required, matches document ID)
+//   - monthKey: string (required, YYYY-MM, matches dateKey[0:7])
+//   - amount: number (required, > 0 && <= 10000; immutable once settled)
+//   - currency: 'PEN' (required)
+//   - destination: string (required, 1..80 chars)
+//   - overCalories: number (required, 1..20000)
+//   - caloriesConsumed: number (required, 1..25000)
+//   - caloriesGoal: number (required, 500..10000)
+//   - status: 'pending' | 'settled' (required; cannot revert settled -> pending)
+//   - createdAt: string (required, immutable, 1..64 chars)
+//   - settledAt: string (required when settled, forbidden when pending, immutable once settled, 1..64 chars)
 //
 // ===============================================================
 
@@ -232,29 +247,130 @@ service cloud.firestore {
         && data.updatedAt.size() <= 64;
     }
 
+    function isValidProfile(data) {
+      return data.keys().hasOnly([
+          'caloriesGoal',
+          'proteinGoalG',
+          'carbsGoalG',
+          'fatGoalG',
+          'waterGoalMl',
+          'defaultCurrency',
+          'monthlyBudgetPen',
+          'monthlyBudgetUsd',
+          'updatedAt',
+          'penaltyAmountPen',
+          'penaltyDestination'
+        ])
+        && data.keys().hasAll([
+          'caloriesGoal',
+          'proteinGoalG',
+          'carbsGoalG',
+          'fatGoalG',
+          'waterGoalMl',
+          'defaultCurrency',
+          'monthlyBudgetPen',
+          'monthlyBudgetUsd'
+        ])
+        && data.caloriesGoal is number
+        && data.caloriesGoal >= 500
+        && data.caloriesGoal <= 10000
+        && data.proteinGoalG is number
+        && data.proteinGoalG >= 10
+        && data.proteinGoalG <= 500
+        && data.carbsGoalG is number
+        && data.carbsGoalG >= 0
+        && data.carbsGoalG <= 1000
+        && data.fatGoalG is number
+        && data.fatGoalG >= 0
+        && data.fatGoalG <= 500
+        && data.waterGoalMl is number
+        && data.waterGoalMl >= 500
+        && data.waterGoalMl <= 10000
+        && isValidCurrency(data.defaultCurrency)
+        && data.monthlyBudgetPen is number
+        && data.monthlyBudgetPen >= 0
+        && data.monthlyBudgetPen <= 1000000
+        && data.monthlyBudgetUsd is number
+        && data.monthlyBudgetUsd >= 0
+        && data.monthlyBudgetUsd <= 1000000
+        && (!('updatedAt' in data)
+          || (data.updatedAt is string
+            && data.updatedAt.size() >= 1
+            && data.updatedAt.size() <= 64))
+        && (!('penaltyAmountPen' in data)
+          || (data.penaltyAmountPen is number
+            && data.penaltyAmountPen >= 0
+            && data.penaltyAmountPen <= 10000))
+        && (!('penaltyDestination' in data)
+          || (data.penaltyDestination is string
+            && data.penaltyDestination.size() >= 1
+            && data.penaltyDestination.size() <= 80));
+    }
+
+    function isValidPenalty(data, dateKey) {
+      return data.keys().hasOnly([
+          'date',
+          'monthKey',
+          'amount',
+          'currency',
+          'destination',
+          'overCalories',
+          'caloriesConsumed',
+          'caloriesGoal',
+          'status',
+          'createdAt',
+          'settledAt'
+        ])
+        && data.keys().hasAll([
+          'date',
+          'monthKey',
+          'amount',
+          'currency',
+          'destination',
+          'overCalories',
+          'caloriesConsumed',
+          'caloriesGoal',
+          'status',
+          'createdAt'
+        ])
+        && data.date is string
+        && data.date == dateKey
+        && isMonthKey(data.monthKey)
+        && data.monthKey == dateKey[0:7]
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000
+        && data.currency == 'PEN'
+        && data.destination is string
+        && data.destination.size() >= 1
+        && data.destination.size() <= 80
+        && data.overCalories is number
+        && data.overCalories >= 1
+        && data.overCalories <= 20000
+        && data.caloriesConsumed is number
+        && data.caloriesConsumed >= 1
+        && data.caloriesConsumed <= 25000
+        && data.caloriesGoal is number
+        && data.caloriesGoal >= 500
+        && data.caloriesGoal <= 10000
+        && data.status in ['pending', 'settled']
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 64
+        && (
+          (data.status == 'pending' && !('settledAt' in data))
+          || (data.status == 'settled'
+            && 'settledAt' in data
+            && data.settledAt is string
+            && data.settledAt.size() >= 1
+            && data.settledAt.size() <= 64)
+        );
+    }
+
     match /settings/profile {
       allow read: if isOwner();
-      allow write: if isOwner()
-        && request.resource.data.caloriesGoal is number
-        && request.resource.data.caloriesGoal >= 500
-        && request.resource.data.caloriesGoal <= 10000
-        && request.resource.data.proteinGoalG is number
-        && request.resource.data.proteinGoalG >= 10
-        && request.resource.data.proteinGoalG <= 500
-        && request.resource.data.carbsGoalG is number
-        && request.resource.data.carbsGoalG >= 0
-        && request.resource.data.carbsGoalG <= 1000
-        && request.resource.data.fatGoalG is number
-        && request.resource.data.fatGoalG >= 0
-        && request.resource.data.fatGoalG <= 500
-        && request.resource.data.waterGoalMl is number
-        && request.resource.data.waterGoalMl >= 500
-        && request.resource.data.waterGoalMl <= 10000
-        && isValidCurrency(request.resource.data.defaultCurrency)
-        && request.resource.data.monthlyBudgetPen is number
-        && request.resource.data.monthlyBudgetPen >= 0
-        && request.resource.data.monthlyBudgetUsd is number
-        && request.resource.data.monthlyBudgetUsd >= 0;
+      allow create, update: if isOwner()
+        && isValidProfile(request.resource.data);
     }
 
     match /settings/notifications {
@@ -323,6 +439,27 @@ service cloud.firestore {
         && isValidCurrency(request.resource.data.currency)
         && request.resource.data.source in ['manual', 'gmail-auto'];
       allow delete: if isOwner();
+    }
+
+    match /penalties/{dateKey} {
+      allow list: if isOwner();
+      allow get: if isOwner() && isDateKey(dateKey);
+      allow create: if isOwner()
+        && isDateKey(dateKey)
+        && isValidPenalty(request.resource.data, dateKey);
+      allow update: if isOwner()
+        && isDateKey(dateKey)
+        && isValidPenalty(request.resource.data, dateKey)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          resource.data.status == 'pending'
+          || (request.resource.data.status == 'settled'
+            && request.resource.data.settledAt == resource.data.settledAt
+            && request.resource.data.amount == resource.data.amount)
+        );
+      allow delete: if isOwner()
+        && isDateKey(dateKey)
+        && resource.data.status == 'pending';
     }
 
     // Deny all other documents by default.

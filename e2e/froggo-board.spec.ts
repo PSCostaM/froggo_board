@@ -996,3 +996,169 @@ test('supports FROGGO_TIMEZONE on UTC hosts and validates cloud automation env v
     cloudDoctor.checks.every((c: { status: string }) => c.status === 'PASS')
   ).toBe(true);
 });
+
+async function seedDayWater(dateKey: string, waterMl: number) {
+  const res = await fetch(
+    `http://${FIRESTORE_EMULATOR}/v1/projects/${PROJECT_ID}/databases/(default)/documents/days/${dateKey}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: 'Bearer owner',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fields: {
+          date: { stringValue: dateKey },
+          waterMl: { integerValue: String(waterMl) },
+          updatedAt: { stringValue: new Date().toISOString() },
+        },
+      }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Failed to seed day water: ${res.status} ${res.statusText}`);
+  }
+}
+
+test('tracks strict calorie+water goal streak and triggers Interbank penalty vault reallocation', async ({
+  page,
+}) => {
+  const today = formatLocalDateOffset(0);
+  const yesterday = formatLocalDateOffset(1);
+  const twoDaysAgo = formatLocalDateOffset(2);
+
+  // Seed 2 consecutive completed prior days (meals <= 2100 kcal AND water >= 2500 ml, no protein needed)
+  await seedDayWater(yesterday, 2500);
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Yesterday Meals',
+    '--slot',
+    'lunch',
+    '--calories',
+    '1900',
+    '--protein',
+    '40',
+    '--date',
+    yesterday,
+  ]);
+  await seedDayWater(twoDaysAgo, 2600);
+  runScript('scripts/log-meal.ts', [
+    '--name',
+    'Two Days Ago Meals',
+    '--slot',
+    'lunch',
+    '--calories',
+    '2050',
+    '--protein',
+    '30',
+    '--date',
+    twoDaysAgo,
+  ]);
+
+  await page.goto('/');
+  await page.getByTestId('sign-in-button').click();
+
+  // Carried 2-day streak is shown while today is in progress
+  await expect(page.getByTestId('streak-count')).toHaveText('2-Day Streak');
+  await expect(page.getByTestId('streak-status-badge')).toHaveText('In Progress');
+  await expect(page.getByTestId('streak-pledge')).toContainText('S/25.00');
+  await expect(page.getByTestId('streak-pledge')).toContainText(
+    'Interbank Alcancía'
+  );
+  await expect(page.getByTestId('commitment-alert')).toHaveCount(0);
+
+  // Log meal under goal (low protein still counts since streak is calories + water only)
+  await page.getByTestId('open-add-meal').click();
+  await page.getByTestId('plate-name-0').fill('Light Lunch Bowl');
+  await page.getByTestId('plate-calories-0').fill('1500');
+  await page.getByTestId('plate-protein-0').fill('25');
+  await page.getByTestId('submit-meal').click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('1500');
+
+  // Water goal not met yet -> streak remains 2
+  await expect(page.getByTestId('streak-count')).toHaveText('2-Day Streak');
+
+  // Hit 2500 ml water goal -> streak extends to 3 and persists across reload
+  for (let i = 0; i < 5; i += 1) {
+    await page.getByTestId('water-add-500').click();
+  }
+  await expect(page.getByTestId('water-total')).toHaveText('2500 / 2500 ml');
+  await expect(page.getByTestId('streak-count')).toHaveText('3-Day Streak');
+  await expect(page.getByTestId('streak-status-badge')).toHaveText('Today Done');
+
+  await page.reload();
+  await expect(page.getByTestId('streak-count')).toHaveText('3-Day Streak');
+
+  // Exceed calories (1500 + 900 = 2400 > 2100) -> strict reset to 0 + pending Interbank penalty
+  await page.getByTestId('open-add-meal').click();
+  await page.getByTestId('plate-name-0').fill('Late Burger & Fries');
+  await page.getByTestId('plate-calories-0').fill('900');
+  await page.getByTestId('submit-meal').click();
+
+  await expect(page.getByTestId('calories-consumed')).toHaveText('2400');
+  await expect(page.getByTestId('streak-count')).toHaveText('0-Day Streak');
+  await expect(page.getByTestId('streak-status-badge')).toHaveText('Streak Reset');
+  await expect(page.getByTestId('commitment-alert')).toBeVisible();
+  await expect(page.getByTestId('commitment-alert')).toContainText(
+    'Move S/25.00 to Interbank Alcancía'
+  );
+  await expect(page.getByTestId('commitment-alert')).toContainText('+300 kcal');
+
+  // Expenses tab reflects pending penalty in Interbank Vault and reduces effective PEN budget
+  await page.getByTestId('tab-expenses').click();
+  await expect(page.getByTestId('expenses-total-pen')).toHaveText('S/0.00');
+  await expect(page.getByTestId('pen-effective-budget')).toHaveText(
+    'Effective budget S/2475.00'
+  );
+  await expect(page.getByTestId('penalty-vault-total')).toHaveText('S/25.00');
+  await expect(page.getByTestId(`vault-confirm-${today}`)).toBeVisible();
+
+  // Deleting excess meal while penalty is still pending clears the pending penalty
+  await page.getByTestId('tab-calories').click();
+  await page.getByRole('button', { name: 'Delete Late Burger & Fries' }).click();
+  await expect(page.getByTestId('calories-consumed')).toHaveText('1500');
+  await expect(page.getByTestId('commitment-alert')).toHaveCount(0);
+  await expect(page.getByTestId('streak-count')).toHaveText('3-Day Streak');
+
+  await page.getByTestId('tab-expenses').click();
+  await expect(page.getByTestId('penalty-vault-total')).toHaveText('S/0.00');
+  await expect(page.getByTestId('pen-effective-budget')).toHaveText(
+    'Budget S/2500.00'
+  );
+
+  // Exceed calories again and confirm transfer in Interbank -> settles and persists
+  await page.getByTestId('tab-calories').click();
+  await page.getByTestId('open-add-meal').click();
+  await page.getByTestId('plate-name-0').fill('Pizza Night');
+  await page.getByTestId('plate-calories-0').fill('850');
+  await page.getByTestId('submit-meal').click();
+
+  await expect(page.getByTestId('commitment-alert')).toBeVisible();
+  await page.getByTestId('confirm-penalty-transfer').click();
+  await expect(page.getByTestId('penalty-settled-badge')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId('penalty-settled-badge')).toBeVisible();
+
+  await page.getByTestId('tab-expenses').click();
+  await expect(page.getByTestId('penalty-vault-total')).toHaveText('S/25.00');
+  await expect(page.getByTestId(`vault-settled-${today}`)).toBeVisible();
+  await expect(page.getByTestId('pen-effective-budget')).toHaveText(
+    'Effective budget S/2475.00'
+  );
+  await expect(page.getByTestId('expenses-total-pen')).toHaveText('S/0.00');
+
+  // Configure penalty amount and destination in Goals modal
+  await page.getByTestId('open-goals').click();
+  await page.getByTestId('goal-penalty-amount-input').fill('40');
+  await page.getByTestId('goal-penalty-destination-input').fill('Interbank Savings');
+  await page.getByTestId('save-goals').click();
+  await expect(page.getByTestId('save-goals')).toHaveCount(0);
+
+  await page.reload();
+  await page.getByTestId('tab-calories').click();
+  await expect(page.getByTestId('streak-pledge')).toContainText('S/40.00');
+  await expect(page.getByTestId('streak-pledge')).toContainText(
+    'Interbank Savings'
+  );
+});

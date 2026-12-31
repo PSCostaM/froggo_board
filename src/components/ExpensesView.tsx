@@ -1,11 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Mail, Plus, Receipt, Trash2, X } from 'lucide-react';
-import { formatCurrency, formatDisplayMonth } from '../lib/date';
+import { Check, Landmark, Mail, Plus, Receipt, Trash2, X } from 'lucide-react';
+import {
+  formatCurrency,
+  formatDisplayMonth,
+  formatShortMonthDay,
+} from '../lib/date';
+import { computeMonthlyPenaltySummary } from '../lib/commitment';
 import {
   EXPENSE_CATEGORIES,
   type Currency,
   type ExpenseCategory,
   type ExpenseEntry,
+  type PenaltyEntry,
   type UserProfile,
 } from '../types/models';
 import type { AddExpenseInput } from '../lib/repository';
@@ -15,8 +21,10 @@ interface ExpensesViewProps {
   todayKey: string;
   profile: UserProfile;
   expenses: ExpenseEntry[];
+  penalties: PenaltyEntry[];
   onAddExpense: (input: AddExpenseInput) => Promise<void>;
   onDeleteExpense: (expenseId: string) => Promise<void>;
+  onSettlePenalty: (penalty: PenaltyEntry) => Promise<void>;
 }
 
 const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
@@ -34,10 +42,13 @@ export function ExpensesView({
   todayKey,
   profile,
   expenses,
+  penalties,
   onAddExpense,
   onDeleteExpense,
+  onSettlePenalty,
 }: ExpensesViewProps) {
   const [filterCurrency, setFilterCurrency] = useState<'ALL' | Currency>('ALL');
+  const [settlingDate, setSettlingDate] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [merchant, setMerchant] = useState('');
   const [amount, setAmount] = useState('');
@@ -83,6 +94,21 @@ export function ExpensesView({
     }
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [filtered]);
+
+  const penaltySummary = useMemo(
+    () => computeMonthlyPenaltySummary(penalties, profile.monthlyBudgetPen),
+    [penalties, profile.monthlyBudgetPen]
+  );
+
+  async function handleConfirmPenalty(penalty: PenaltyEntry) {
+    if (settlingDate) return;
+    setSettlingDate(penalty.date);
+    try {
+      await onSettlePenalty(penalty);
+    } finally {
+      setSettlingDate(null);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -153,6 +179,7 @@ export function ExpensesView({
           label="PEN Spent"
           total={totals.pen}
           budget={profile.monthlyBudgetPen}
+          lockedAmount={penaltySummary.totalLockedPen}
           currency="PEN"
           testId="expenses-total-pen"
         />
@@ -164,6 +191,104 @@ export function ExpensesView({
           testId="expenses-total-usd"
         />
       </section>
+
+      {/* Interbank Penalty Vault */}
+      {(profile.penaltyAmountPen > 0 || penalties.length > 0) && (
+        <section
+          data-testid="penalty-vault"
+          className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-sm font-semibold text-neutral-100">
+                Interbank Penalty Vault
+              </h3>
+            </div>
+            {penaltySummary.pendingCount > 0 && (
+              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                {penaltySummary.pendingCount} pending
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-0.5">
+            <p
+              data-testid="penalty-vault-total"
+              className="text-2xl font-bold tabular-nums text-neutral-50"
+            >
+              {formatCurrency(penaltySummary.totalLockedPen, 'PEN')}
+            </p>
+            <p className="text-xs text-neutral-400">
+              {penalties.length === 0
+                ? `No penalties this month · Stake ${formatCurrency(profile.penaltyAmountPen, 'PEN')} → ${profile.penaltyDestination}`
+                : `Reallocated this month (${penalties.length} ${
+                    penalties.length === 1 ? 'transfer' : 'transfers'
+                  })`}
+            </p>
+          </div>
+
+          {penalties.length > 0 && (
+            <ul data-testid="penalty-vault-list" className="space-y-2">
+              {penalties.map((penalty) => {
+                const isSettled = penalty.status === 'settled';
+                return (
+                  <li
+                    key={penalty.date}
+                    data-testid={`vault-row-${penalty.date}`}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+                      isSettled
+                        ? 'border-neutral-800/80 bg-neutral-950/70'
+                        : 'border-amber-500/35 bg-amber-500/10'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className={`font-semibold ${
+                          isSettled ? 'text-neutral-200' : 'text-amber-200'
+                        }`}
+                      >
+                        {isSettled ? 'Settled' : 'Pending'} &middot;{' '}
+                        {formatShortMonthDay(penalty.date)}{' '}
+                        <span className="font-normal text-neutral-400 tabular-nums">
+                          (+{penalty.overCalories} kcal)
+                        </span>
+                      </p>
+                      <p className="truncate text-[11px] text-neutral-400">
+                        {penalty.destination}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-semibold tabular-nums text-neutral-100">
+                        {formatCurrency(penalty.amount, 'PEN')}
+                      </span>
+                      {isSettled ? (
+                        <span
+                          data-testid={`vault-settled-${penalty.date}`}
+                          aria-label="Settled"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={settlingDate === penalty.date}
+                          onClick={() => handleConfirmPenalty(penalty)}
+                          data-testid={`vault-confirm-${penalty.date}`}
+                          className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-neutral-950 hover:bg-emerald-400 disabled:opacity-60 transition"
+                        >
+                          {settlingDate === penalty.date ? '...' : 'Confirm'}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* Currency Filter Pills */}
       <div className="flex items-center gap-2">
@@ -431,17 +556,26 @@ function BudgetCard({
   label,
   total,
   budget,
+  lockedAmount = 0,
   currency,
   testId,
 }: {
   label: string;
   total: number;
   budget: number;
+  lockedAmount?: number;
   currency: Currency;
   testId: string;
 }) {
-  const pct = budget > 0 ? Math.min(100, (total / budget) * 100) : 0;
-  const over = budget > 0 && total > budget;
+  const effectiveBudget =
+    lockedAmount > 0 ? Math.max(0, budget - lockedAmount) : budget;
+  const pct =
+    effectiveBudget > 0
+      ? Math.min(100, (total / effectiveBudget) * 100)
+      : budget > 0 && total > 0
+        ? 100
+        : 0;
+  const over = budget > 0 && total > effectiveBudget;
   return (
     <div className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-3.5 space-y-2">
       <p className="text-xs font-medium text-neutral-400">{label}</p>
@@ -459,11 +593,25 @@ function BudgetCard({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <p className="text-[11px] text-neutral-400">
-        {budget > 0
-          ? `Budget ${formatCurrency(budget, currency)}`
-          : 'No budget set'}
-      </p>
+      <div className="space-y-0.5">
+        <p
+          data-testid={
+            currency === 'PEN' ? 'pen-effective-budget' : undefined
+          }
+          className="text-[11px] text-neutral-400 tabular-nums"
+        >
+          {budget > 0
+            ? lockedAmount > 0
+              ? `Effective budget ${formatCurrency(effectiveBudget, currency)}`
+              : `Budget ${formatCurrency(budget, currency)}`
+            : 'No budget set'}
+        </p>
+        {lockedAmount > 0 && (
+          <p className="text-[10px] font-medium text-amber-300/90 tabular-nums">
+            -{formatCurrency(lockedAmount, currency)} locked
+          </p>
+        )}
+      </div>
     </div>
   );
 }

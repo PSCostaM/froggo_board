@@ -42,6 +42,7 @@ interface TrendsViewProps {
   nutritionSnapshots: Record<string, DailyNutritionSnapshot>;
   recentExpenses: ExpenseEntry[];
   monthExpenses: ExpenseEntry[];
+  monthLockedPen?: number;
 }
 
 const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
@@ -62,6 +63,7 @@ export function TrendsView({
   nutritionSnapshots,
   recentExpenses,
   monthExpenses,
+  monthLockedPen = 0,
 }: TrendsViewProps) {
   const [nutritionMetric, setNutritionMetric] =
     useState<NutritionMetric>('calories');
@@ -93,8 +95,12 @@ export function TrendsView({
   );
 
   const pace = useMemo(
-    () => computeMonthlyPace(monthKey, todayKey, monthExpenses, profile),
-    [monthKey, todayKey, monthExpenses, profile]
+    () =>
+      computeMonthlyPace(monthKey, todayKey, monthExpenses, {
+        ...profile,
+        monthlyBudgetPen: Math.max(0, profile.monthlyBudgetPen - monthLockedPen),
+      }),
+    [monthKey, todayKey, monthExpenses, profile, monthLockedPen]
   );
 
   const selectedNutritionDay =

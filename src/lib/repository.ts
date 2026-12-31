@@ -3,6 +3,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -11,6 +13,8 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { getTodayDateKey } from './date';
+import { isCompletedStreakDay } from './commitment';
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_PROFILE,
@@ -25,6 +29,7 @@ import {
   type MealSlot,
   type MealSource,
   type NotificationSettings,
+  type PenaltyEntry,
   type PushDevice,
   type PushPlatform,
   type UserProfile,
@@ -53,10 +58,19 @@ export async function saveProfile(
   profile: Omit<UserProfile, 'updatedAt'>
 ): Promise<void> {
   const ref = doc(db, 'settings', 'profile');
+  const penaltyAmountPen = Math.max(
+    0,
+    Math.min(10000, Math.round(profile.penaltyAmountPen * 100) / 100)
+  );
+  const penaltyDestination =
+    profile.penaltyDestination.trim().slice(0, 80) ||
+    DEFAULT_PROFILE.penaltyDestination;
   await setDoc(
     ref,
     {
       ...profile,
+      penaltyAmountPen,
+      penaltyDestination,
       updatedAt: new Date().toISOString(),
     },
     { merge: true }
@@ -473,4 +487,157 @@ export async function upsertPushDevice(
 
 export async function deletePushDevice(deviceId: string): Promise<void> {
   await deleteDoc(doc(db, 'pushDevices', deviceId));
+}
+
+export interface PenaltyWriteInput {
+  date: string;
+  amount: number;
+  destination: string;
+  overCalories: number;
+  caloriesConsumed: number;
+  caloriesGoal: number;
+  existingCreatedAt?: string;
+}
+
+export function subscribeMonthPenalties(
+  monthKey: string,
+  onData: (penalties: PenaltyEntry[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'penalties'),
+    where('monthKey', '==', monthKey)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: PenaltyEntry[] = snap.docs
+        .map((d) => ({
+          ...(d.data() as PenaltyEntry),
+          date: d.id,
+        }))
+        .sort((a, b) => b.date.localeCompare(a.date));
+      onData(items);
+    },
+    (err) => onError(err)
+  );
+}
+
+function buildPenaltyPayload(
+  input: PenaltyWriteInput,
+  status: 'pending' | 'settled'
+): PenaltyEntry {
+  const nowIso = new Date().toISOString();
+  const amount = Math.max(
+    0.01,
+    Math.min(10000, Math.round(input.amount * 100) / 100)
+  );
+  const destination =
+    input.destination.trim().slice(0, 80) || DEFAULT_PROFILE.penaltyDestination;
+  const overCalories = Math.max(
+    1,
+    Math.min(20000, Math.round(input.overCalories))
+  );
+  const caloriesConsumed = Math.max(
+    1,
+    Math.min(25000, Math.round(input.caloriesConsumed))
+  );
+  const caloriesGoal = Math.max(
+    500,
+    Math.min(10000, Math.round(input.caloriesGoal))
+  );
+
+  const base: PenaltyEntry = {
+    date: input.date,
+    monthKey: input.date.slice(0, 7),
+    amount,
+    currency: 'PEN',
+    destination,
+    overCalories,
+    caloriesConsumed,
+    caloriesGoal,
+    status,
+    createdAt: input.existingCreatedAt || nowIso,
+  };
+
+  if (status === 'settled') {
+    base.settledAt = nowIso;
+  }
+
+  return base;
+}
+
+export async function upsertPendingPenalty(
+  input: PenaltyWriteInput
+): Promise<void> {
+  const payload = buildPenaltyPayload(input, 'pending');
+  await setDoc(doc(db, 'penalties', input.date), payload);
+}
+
+export async function settlePenalty(input: PenaltyWriteInput): Promise<void> {
+  const payload = buildPenaltyPayload(input, 'settled');
+  await setDoc(doc(db, 'penalties', input.date), payload);
+}
+
+export async function deletePendingPenalty(dateKey: string): Promise<void> {
+  await deleteDoc(doc(db, 'penalties', dateKey));
+}
+
+export async function fetchRecentNutrition(
+  dateKeys: string[]
+): Promise<Record<string, DailyNutritionSnapshot>> {
+  const entries = await Promise.all(
+    dateKeys.map(async (dateKey) => {
+      const [daySnap, mealsSnap] = await Promise.all([
+        getDoc(doc(db, 'days', dateKey)),
+        getDocs(collection(db, 'days', dateKey, 'meals')),
+      ]);
+      const data = daySnap.exists() ? daySnap.data() : undefined;
+      const waterMl = typeof data?.waterMl === 'number' ? data.waterMl : 0;
+      const health = data?.health as DailyHealthMetrics | undefined;
+      const meals: MealEntry[] = mealsSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<MealEntry, 'id'>),
+      }));
+      return [dateKey, { dateKey, waterMl, meals, health }] as const;
+    })
+  );
+  return Object.fromEntries(entries);
+}
+
+export async function fetchOlderStreakHits(
+  beforeDateKey: string,
+  profile: UserProfile,
+  maxLookback = 60
+): Promise<number> {
+  const [y, m, d] = beforeDateKey.split('-').map(Number);
+  let hits = 0;
+
+  for (let offset = 1; offset <= maxLookback; offset += 1) {
+    const cursor = new Date(y, (m || 1) - 1, (d || 1) - offset);
+    const dateKey = getTodayDateKey(cursor);
+
+    const [daySnap, mealsSnap] = await Promise.all([
+      getDoc(doc(db, 'days', dateKey)),
+      getDocs(collection(db, 'days', dateKey, 'meals')),
+    ]);
+
+    const waterMl =
+      daySnap.exists() && typeof daySnap.data()?.waterMl === 'number'
+        ? (daySnap.data()!.waterMl as number)
+        : 0;
+    let calories = 0;
+    for (const mealDoc of mealsSnap.docs) {
+      const cal = mealDoc.data()?.calories;
+      if (typeof cal === 'number') calories += cal;
+    }
+
+    if (isCompletedStreakDay(calories, mealsSnap.size, waterMl, profile)) {
+      hits += 1;
+    } else {
+      break;
+    }
+  }
+
+  return hits;
 }

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Camera,
+  Check,
   Droplets,
   Dumbbell,
   Flame,
@@ -9,6 +10,7 @@ import {
   Heart,
   Image as ImageIcon,
   Loader2,
+  Lock,
   Minus,
   Moon,
   Plus,
@@ -25,7 +27,12 @@ import {
   inferUpcomingMealSlot,
   MEAL_COACH_SCHEDULE_LABEL,
 } from '../lib/coach';
-import { formatDisplayDate } from '../lib/date';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  formatShortWeekday,
+} from '../lib/date';
+import type { GoalStreakSummary } from '../lib/commitment';
 import { formatSleepDuration } from '../lib/trends';
 import { analyzeMealPhoto, analyzeMealText } from '../lib/vision';
 import {
@@ -35,6 +42,7 @@ import {
   type MealEntry,
   type MealItem,
   type MealSlot,
+  type PenaltyEntry,
   type UserProfile,
 } from '../types/models';
 import type { AddMealInput } from '../lib/repository';
@@ -45,11 +53,14 @@ interface CaloriesViewProps {
   summary: DaySummary;
   meals: MealEntry[];
   favorites: FavoriteFood[];
+  streak: GoalStreakSummary;
+  todayPenalty?: PenaltyEntry;
   onAddMeal: (input: AddMealInput) => Promise<void>;
   onDeleteMeal: (mealId: string) => Promise<void>;
   onAddFavorite: (item: MealItem) => Promise<void>;
   onDeleteFavorite: (favoriteId: string) => Promise<void>;
   onUpdateWater: (nextMl: number) => Promise<void>;
+  onSettleTodayPenalty: () => Promise<void>;
 }
 
 interface PlateDraft {
@@ -125,13 +136,17 @@ export function CaloriesView({
   summary,
   meals,
   favorites,
+  streak,
+  todayPenalty,
   onAddMeal,
   onDeleteMeal,
   onAddFavorite,
   onDeleteFavorite,
   onUpdateWater,
+  onSettleTodayPenalty,
 }: CaloriesViewProps) {
   const [showModal, setShowModal] = useState(false);
+  const [settlingPenalty, setSettlingPenalty] = useState(false);
   const [mealTitle, setMealTitle] = useState('');
   const [slot, setSlot] = useState<MealSlot>(inferCurrentSlot());
   const [plates, setPlates] = useState<PlateDraft[]>([createEmptyPlate()]);
@@ -209,6 +224,37 @@ export function CaloriesView({
     100,
     (summary.waterMl / Math.max(1, profile.waterGoalMl)) * 100
   );
+
+  const showCommitmentAlert =
+    (overBudget && profile.penaltyAmountPen > 0) || Boolean(todayPenalty);
+  const isPenaltySettled = todayPenalty?.status === 'settled';
+  const penaltyAmount = todayPenalty?.amount ?? profile.penaltyAmountPen;
+  const penaltyDestination =
+    todayPenalty?.destination ?? profile.penaltyDestination;
+  const penaltyOverCalories = overBudget
+    ? Math.abs(remainingCalories)
+    : (todayPenalty?.overCalories ?? 0);
+
+  async function handleSettleTodayPenalty() {
+    if (settlingPenalty || isPenaltySettled) return;
+    setSettlingPenalty(true);
+    try {
+      await onSettleTodayPenalty();
+    } finally {
+      setSettlingPenalty(false);
+    }
+  }
+
+  const streakHint =
+    streak.todayStatus === 'completed'
+      ? 'Calories & water goals met today'
+      : streak.todayStatus === 'missed'
+        ? 'Over calories today · reset to 0'
+        : !streak.todayHasMeals && !streak.todayWaterOk
+          ? `Log a meal + ${streak.waterRemainingMl} ml water left`
+          : !streak.todayWaterOk
+            ? `${streak.waterRemainingMl} ml water left to extend`
+            : `Water met · log a meal under ${profile.caloriesGoal} kcal`;
 
   function resetModalState() {
     setSlot(inferCurrentSlot());
@@ -540,6 +586,112 @@ export function CaloriesView({
         </div>
       </div>
 
+      {/* Goal Streak & Pledge */}
+      <section
+        data-testid="streak-card"
+        className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Flame
+              className={`h-4 w-4 ${
+                streak.todayStatus === 'missed'
+                  ? 'text-rose-400'
+                  : 'text-emerald-400'
+              }`}
+            />
+            <h3 className="text-sm font-semibold text-neutral-100">
+              Goal Streak &amp; Pledge
+            </h3>
+          </div>
+          <span
+            data-testid="streak-status-badge"
+            className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+              streak.todayStatus === 'completed'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : streak.todayStatus === 'missed'
+                  ? 'bg-rose-500/15 text-rose-300'
+                  : 'bg-neutral-800 text-neutral-300'
+            }`}
+          >
+            {streak.todayStatus === 'completed'
+              ? 'Today Done'
+              : streak.todayStatus === 'missed'
+                ? 'Streak Reset'
+                : 'In Progress'}
+          </span>
+        </div>
+
+        <div className="flex items-baseline justify-between gap-2">
+          <p
+            data-testid="streak-count"
+            className="text-xl font-bold tabular-nums text-neutral-50"
+          >
+            {streak.currentStreak}-Day Streak
+          </p>
+          <p className="text-[11px] text-neutral-400 text-right">
+            {streakHint}
+          </p>
+        </div>
+
+        <div
+          data-testid="streak-dots"
+          className="grid grid-cols-7 gap-1.5 pt-0.5"
+        >
+          {streak.days.map((day) => {
+            const label = formatShortWeekday(day.dateKey).slice(0, 1);
+            return (
+              <div
+                key={day.dateKey}
+                data-testid={`streak-day-${day.dateKey}`}
+                data-state={day.state}
+                className="flex flex-col items-center gap-1.5"
+              >
+                <span
+                  className={`text-[10px] font-medium ${
+                    day.isToday ? 'text-emerald-400' : 'text-neutral-400'
+                  }`}
+                >
+                  {label}
+                </span>
+                <div
+                  className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
+                    day.state === 'hit'
+                      ? 'bg-emerald-500 text-neutral-950'
+                      : day.state === 'missed_calories'
+                        ? 'border border-rose-500/50 bg-rose-500/15 text-rose-300'
+                        : day.state === 'in_progress'
+                          ? 'border-2 border-emerald-400/80 bg-emerald-500/10'
+                          : 'border border-neutral-800 bg-neutral-950 text-neutral-600'
+                  }`}
+                >
+                  {day.state === 'hit' ? (
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  ) : day.state === 'missed_calories' ? (
+                    <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                  ) : day.state === 'in_progress' ? (
+                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {profile.penaltyAmountPen > 0 && (
+          <div
+            data-testid="streak-pledge"
+            className="flex items-center gap-1.5 border-t border-neutral-800/80 pt-2.5 text-xs text-neutral-300"
+          >
+            <Lock className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+            <span className="tabular-nums">
+              Stake: {formatCurrency(profile.penaltyAmountPen, 'PEN')} &rarr;{' '}
+              {profile.penaltyDestination}
+            </span>
+          </div>
+        )}
+      </section>
+
       {/* Calorie Ring & Macros */}
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4">
         <div className="flex flex-col sm:flex-row items-center gap-5">
@@ -614,6 +766,79 @@ export function CaloriesView({
           </div>
         </div>
       </section>
+
+      {/* Commitment Penalty Trigger */}
+      {showCommitmentAlert && (
+        <section
+          data-testid="commitment-alert"
+          className={`rounded-2xl border p-4 space-y-3 ${
+            isPenaltySettled
+              ? 'border-emerald-500/35 bg-emerald-500/10'
+              : 'border-rose-500/45 bg-neutral-900/95'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                isPenaltySettled
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-rose-500/20 text-rose-300'
+              }`}
+            >
+              {isPenaltySettled
+                ? 'Commitment Settled'
+                : 'Commitment Triggered'}
+            </span>
+            <span className="text-[11px] font-medium tabular-nums text-neutral-400">
+              +{penaltyOverCalories} kcal over
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-neutral-50">
+              {isPenaltySettled
+                ? `${formatCurrency(penaltyAmount, 'PEN')} Moved to ${penaltyDestination}`
+                : `Move ${formatCurrency(penaltyAmount, 'PEN')} to ${penaltyDestination}`}
+            </h3>
+            <p className="text-xs leading-relaxed text-neutral-300">
+              {isPenaltySettled
+                ? `Reallocated from your monthly PEN budget to ${penaltyDestination}.`
+                : `You went ${penaltyOverCalories} kcal over today's limit. Reallocate ${formatCurrency(penaltyAmount, 'PEN')} from your monthly budget to ${penaltyDestination}.`}
+            </p>
+          </div>
+
+          {overBudget && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              Streak reset to 0 &mdash; hit under {profile.caloriesGoal} kcal and{' '}
+              {profile.waterGoalMl} ml water tomorrow to start a new run.
+            </div>
+          )}
+
+          {isPenaltySettled ? (
+            <div
+              data-testid="penalty-settled-badge"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 py-2.5 text-xs font-semibold text-emerald-300"
+            >
+              <Check className="h-4 w-4" />
+              Settled &middot; {formatCurrency(penaltyAmount, 'PEN')} locked from
+              monthly PEN budget
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={settlingPenalty}
+              onClick={handleSettleTodayPenalty}
+              data-testid="confirm-penalty-transfer"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-neutral-950 hover:bg-emerald-400 active:scale-[0.99] disabled:opacity-60 transition"
+            >
+              <Check className="h-4 w-4 stroke-[2.5]" />
+              {settlingPenalty
+                ? 'Confirming...'
+                : `I Transferred ${formatCurrency(penaltyAmount, 'PEN')} to ${penaltyDestination}`}
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Hydration */}
       <section className="rounded-2xl border border-neutral-800 bg-neutral-900/90 p-4 space-y-3">

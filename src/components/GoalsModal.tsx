@@ -23,6 +23,12 @@ export function GoalsModal({ profile, onClose, onSave }: GoalsModalProps) {
   const [monthlyBudgetUsd, setMonthlyBudgetUsd] = useState(
     String(profile.monthlyBudgetUsd)
   );
+  const [penaltyAmountPen, setPenaltyAmountPen] = useState(
+    String(profile.penaltyAmountPen)
+  );
+  const [penaltyDestination, setPenaltyDestination] = useState(
+    profile.penaltyDestination
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +46,8 @@ export function GoalsModal({ profile, onClose, onSave }: GoalsModalProps) {
         defaultCurrency,
         monthlyBudgetPen: Number(monthlyBudgetPen),
         monthlyBudgetUsd: Number(monthlyBudgetUsd),
+        penaltyAmountPen: Number(penaltyAmountPen),
+        penaltyDestination: penaltyDestination.trim() || 'Interbank Alcancía',
       });
       onClose();
     } catch (err) {
@@ -149,6 +157,43 @@ export function GoalsModal({ profile, onClose, onSave }: GoalsModalProps) {
             max={1000000}
             testId="goal-budget-usd-input"
           />
+        </div>
+
+        <div className="border-t border-neutral-800 pt-3 space-y-2.5">
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              Commitment Penalty
+            </h4>
+            <p className="mt-0.5 text-[11px] text-neutral-500">
+              Fixed PEN amount to reallocate when daily calories exceed your
+              limit. Set 0 to disable.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <NumberField
+              label="Penalty (PEN)"
+              value={penaltyAmountPen}
+              onChange={setPenaltyAmountPen}
+              min={0}
+              max={10000}
+              testId="goal-penalty-amount-input"
+            />
+            <div>
+              <label className="mb-1 block text-xs text-neutral-400">
+                Destination
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={penaltyDestination}
+                onChange={(e) => setPenaltyDestination(e.target.value)}
+                placeholder="Interbank Alcancía"
+                data-testid="goal-penalty-destination-input"
+                className="w-full rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
         </div>
 
         <button

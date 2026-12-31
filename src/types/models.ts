@@ -17,6 +17,22 @@ export type ExpenseSource = 'manual' | 'gmail-auto';
 
 export type PushPlatform = 'ios-pwa' | 'desktop' | 'mobile-web';
 
+export type PenaltyStatus = 'pending' | 'settled';
+
+export interface PenaltyEntry {
+  date: string;
+  monthKey: string;
+  amount: number;
+  currency: 'PEN';
+  destination: string;
+  overCalories: number;
+  caloriesConsumed: number;
+  caloriesGoal: number;
+  status: PenaltyStatus;
+  createdAt: string;
+  settledAt?: string;
+}
+
 export interface NotificationSettings {
   enabled: boolean;
   mealReminders: boolean;
@@ -43,6 +59,8 @@ export interface UserProfile {
   defaultCurrency: Currency;
   monthlyBudgetPen: number;
   monthlyBudgetUsd: number;
+  penaltyAmountPen: number;
+  penaltyDestination: string;
   updatedAt: string;
 }
 
@@ -128,6 +146,8 @@ export const DEFAULT_PROFILE: UserProfile = {
   defaultCurrency: 'PEN',
   monthlyBudgetPen: 2500,
   monthlyBudgetUsd: 500,
+  penaltyAmountPen: 25,
+  penaltyDestination: 'Interbank Alcancía',
   updatedAt: new Date(0).toISOString(),
 };
 
